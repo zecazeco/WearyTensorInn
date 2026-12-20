@@ -27,4 +27,6 @@ export default function middleware(request) {
   };
   // Saved after the response goes out, so visitors never wait for the database.
   waitUntil(db.addVisit(visit).catch((e) => console.error('visit log failed', e)));
+  // About once every 500 visits, forget visits older than 90 days so the database stays small.
+  if (Math.random() < 0.002) waitUntil(db.pruneVisits(90).catch(() => {}));
 }

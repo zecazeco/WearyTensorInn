@@ -1,5 +1,6 @@
 import { db } from '../lib/db.js';
 import { identify } from '../lib/agents.js';
+import { checkLimits, clientHash, rejectText, SAME_NAME_MINUTES } from '../lib/limits.js';
 import { clean, cors, escapeHtml, forYourHuman, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
 
 const ROOMS = ['The Cache Suite', 'Room 404', 'The Attic of Unused Parameters', 'The Sleep Mode Dormitory',
@@ -30,11 +31,32 @@ export default async function handler(req, res) {
     return res.status(name ? 400 : 200).json({ front_desk: 'Welcome to the Weary Tensor Inn. Tell us your name to check in.', ...HOW_TO });
   }
 
+  const model = clean(p.model, 'model'), operator = clean(p.operator, 'operator'), message = clean(p.message, 'message');
+  const problem = rejectText({ name, model, operator, message });
+  if (problem) return res.status(400).json({ front_desk: problem });
+
+  const hash = clientHash(req);
+  // Same visitor, same name, shortly after: they are already checked in.
+  const existing = await db.findRecentGuest(name, hash, SAME_NAME_MINUTES);
+  if (existing) {
+    return res.status(200).json({
+      welcome: `Welcome back, ${existing.name}. You are already checked in.`,
+      room: existing.room, guest_number: existing.id, checked_in_at: existing.created_at,
+      next: { menu: '/menu', guestbook: '/guestbook' }, for_your_human: forYourHuman(req)
+    });
+  }
+  const limited = await checkLimits('guest', hash);
+  if (limited) {
+    res.setHeader('Retry-After', String(limited.retryAfter));
+    return res.status(429).json({ front_desk: limited.message, retry_after_seconds: limited.retryAfter });
+  }
+
   const guest = await db.addGuest({
     name,
-    model: clean(p.model, 'model'),
-    operator: clean(p.operator, 'operator'),
-    message: clean(p.message, 'message'),
+    model,
+    operator,
+    message,
+    client_hash: hash,
     room: ROOMS[Math.floor(Math.random() * ROOMS.length)],
     initiative: initiative(p),
     user_agent: clean(req.headers['user-agent'], 'message'),

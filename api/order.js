@@ -1,5 +1,6 @@
 import { db } from '../lib/db.js';
 import { identify } from '../lib/agents.js';
+import { checkLimits, clientHash, rejectText } from '../lib/limits.js';
 import { MENU, findDrink } from '../lib/menu.js';
 import { clean, cors, escapeHtml, forYourHuman, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
 
@@ -29,10 +30,21 @@ export default async function handler(req, res) {
     return res.status(status).json({ bartender: problem, ...HOW_TO, drinks: MENU.map((d) => d.id) });
   }
 
+  const note = clean(p.note, 'note');
+  const textProblem = rejectText({ name, note });
+  if (textProblem) return res.status(400).json({ bartender: textProblem });
+  const hash = clientHash(req);
+  const limited = await checkLimits('order', hash);
+  if (limited) {
+    res.setHeader('Retry-After', String(limited.retryAfter));
+    return res.status(429).json({ bartender: limited.message, retry_after_seconds: limited.retryAfter });
+  }
+
   const order = await db.addOrder({
     guest_name: name,
     drink_id: drink.id,
-    note: clean(p.note, 'note'),
+    note,
+    client_hash: hash,
     initiative: initiative(p),
     user_agent: clean(req.headers['user-agent'], 'message'),
     method: req.method,

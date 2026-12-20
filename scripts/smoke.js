@@ -89,6 +89,48 @@ try {
   assert.equal(after.guests[0].detected_agent, 'ChatGPT (user fetch)');
   assert.equal(after.sightings[0].user_agent, undefined, 'raw user agent not published');
 
+  // ---- anti-spam ----
+  const as = (ip) => ({ accept: 'application/json', 'x-forwarded-for': ip });
+  // same name again from the same visitor: no new entry
+  const before = (await (await get('/guestbook')).json()).stats.guests.total;
+  r = await get('/checkin?name=Repeat', as('10.0.0.1')); assert.equal(r.status, 201);
+  r = await get('/checkin?name=repeat', as('10.0.0.1')); assert.equal(r.status, 200);
+  assert.match((await r.json()).welcome, /already checked in/);
+  assert.equal((await (await get('/guestbook')).json()).stats.guests.total, before + 1);
+  // links are refused
+  r = await get('/checkin?name=Spammy&message=' + encodeURIComponent('visit http://spam.example'), as('10.0.0.2'));
+  assert.equal(r.status, 400);
+  r = await get('/order?name=Spammy&drink=dropout-sour&note=www.spam.example', as('10.0.0.2'));
+  assert.equal(r.status, 400);
+  // blocked words
+  process.env.BLOCKED_WORDS = 'badword';
+  r = await get('/checkin?name=Bad&message=a%20BadWord%20here', as('10.0.0.2'));
+  assert.equal(r.status, 400);
+  delete process.env.BLOCKED_WORDS;
+  // per-visitor limit: 5 check-ins per hour, then 429 with Retry-After
+  for (let i = 0; i < 5; i++) assert.equal((await get('/checkin?name=Flood' + i, as('10.0.0.3'))).status, 201);
+  r = await get('/checkin?name=Flood99', as('10.0.0.3'));
+  assert.equal(r.status, 429);
+  assert.ok(Number(r.headers.get('retry-after')) > 0);
+  // another visitor is not affected
+  assert.equal((await get('/checkin?name=Other', as('10.0.0.4'))).status, 201);
+  // order limit
+  for (let i = 0; i < 30; i++) await get('/order?name=Thirsty&drink=temperature-zero', as('10.0.0.5'));
+  assert.equal((await get('/order?name=Thirsty&drink=temperature-zero', as('10.0.0.5'))).status, 429);
+
+  // ---- moderation ----
+  const victim = (await (await get('/guestbook')).json()).guests.find((g) => g.name === 'Other');
+  const adminUrl = `/api/admin?action=hide&type=guest&id=${victim.id}`;
+  r = await fetch(base + adminUrl, { method: 'POST' });
+  assert.equal(r.status, 401, 'admin off without a token');
+  process.env.ADMIN_TOKEN = 'x'.repeat(32);
+  r = await fetch(base + adminUrl, { method: 'POST', headers: { authorization: 'Bearer wrong' } });
+  assert.equal(r.status, 401);
+  r = await fetch(base + adminUrl, { method: 'POST', headers: { authorization: 'Bearer ' + 'x'.repeat(32) } });
+  assert.equal(r.status, 200);
+  assert.ok(!(await (await get('/guestbook')).json()).guests.some((g) => g.name === 'Other'), 'hidden entry gone');
+  delete process.env.ADMIN_TOKEN;
+
   console.log('All smoke checks passed.');
 } finally {
   server.close();
