@@ -25,7 +25,7 @@
   };
 
   const r = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); };
-  // Soft round light (candles, fire, LEDs). Drawn at the scene's low resolution, so it stays pixel-y.
+  // Soft round light (candles, LEDs, the rack's warmth). Drawn at the scene's low resolution, so it stays pixel-y.
   function glow(cx, cy, radius, rgb, alpha) {
     const grad = g.createRadialGradient(cx, cy, 0, cx, cy, radius);
     grad.addColorStop(0, `rgba(${rgb},${alpha})`);
@@ -52,6 +52,10 @@
   // ---------- static background, drawn once ----------
   const bg = document.createElement('canvas');
   bg.width = W; bg.height = H;
+  // The GPU rack stands where the fireplace was: two cabinets, left edges at these x.
+  const RACKS = [18, 44];
+  const RACK_TOP = 30;
+
   (function drawBackground() {
     const b = bg.getContext('2d');
     const R = (x, y, w, h, c) => { b.fillStyle = c; b.fillRect(x, y, w, h); };
@@ -80,28 +84,18 @@
     for (let x = 116; x < 258; x += 6) { R(x, 182, 3, 2, '#c9864a'); }
     R(112, 167, 150, 1, '#9c3b2c'); R(112, 198, 150, 1, '#9c3b2c');
 
-    // chimney and fireplace (stone)
-    const stones = (x0, x1, y0, y1) => {
-      for (let y = y0; y < y1; y += 4) {
-        const off = ((y - y0) / 4) % 2 ? 0 : 3;
-        for (let x = x0 - off; x < x1; x += 6) {
-          const xx = Math.max(x, x0), ww = Math.min(x + 6, x1) - xx;
-          if (ww <= 0) continue;
-          R(xx, y, ww, 4, rand() > 0.5 ? C.stone : C.stoneDark);
-          R(xx, y, ww, 1, C.stoneLight);
-          R(xx, y, 1, 4, '#4a4542');
-        }
-      }
-    };
-    stones(24, 60, 6, 40);
-    stones(14, 70, 42, WALL_BOTTOM);
-    R(10, 38, 64, 4, C.woodLight); R(10, 41, 64, 1, C.woodDark); // mantel
-    R(26, 52, 32, WALL_BOTTOM - 52, C.soot); R(28, 50, 28, 2, C.soot);
-    R(12, WALL_BOTTOM - 1, 60, 3, C.stoneDark); // hearth
-    // on the mantel: a giant brass paperclip (the maximizer's only souvenir) and a clock
-    R(16, 30, 2, 8, C.brass); R(16, 30, 7, 1, C.brass); R(22, 30, 1, 8, C.brass);
-    R(18, 32, 1, 6, C.brass); R(18, 37, 3, 1, C.brass); R(20, 33, 1, 5, C.brass); R(16, 37, 2, 1, C.brass);
-    R(58, 31, 8, 7, '#c9b38c'); R(59, 32, 6, 5, '#2b1e14'); R(61, 34, 2, 1, C.brass); R(62, 33, 1, 2, C.brass);
+    // the GPU rack, where the fireplace used to be: two cabinets that keep the room warm
+    for (const x of RACKS) {
+      R(x, RACK_TOP, 22, WALL_BOTTOM - RACK_TOP, '#1d2026'); R(x + 1, RACK_TOP + 1, 20, WALL_BOTTOM - RACK_TOP - 2, '#2a2f38');
+      for (let y = RACK_TOP + 3; y < WALL_BOTTOM - 4; y += 4) { R(x + 2, y, 18, 3, '#353b46'); R(x + 2, y + 2, 18, 1, '#1d2026'); }
+      R(x, RACK_TOP, 22, 1, '#3a404c'); // top edge
+    }
+    R(RACKS[0] + 22, RACK_TOP + 6, 4, 2, '#1d2026'); // a cable between the two cabinets
+    R(RACKS[0] - 2, WALL_BOTTOM - 2, RACKS[1] - RACKS[0] + 26, 2, '#111');
+    // on top of the rack: a giant brass paperclip (the maximizer's only souvenir)
+    const px = 26, py = RACK_TOP - 8;
+    R(px, py, 2, 8, C.brass); R(px, py, 7, 1, C.brass); R(px + 6, py, 1, 8, C.brass);
+    R(px + 2, py + 2, 1, 6, C.brass); R(px + 2, py + 7, 3, 1, C.brass); R(px + 4, py + 3, 1, 5, C.brass); R(px, py + 7, 2, 1, C.brass);
 
     // the datasets bookcase
     R(75, 26, 19, WALL_BOTTOM - 26, C.woodDark); R(76, 30, 17, WALL_BOTTOM - 32, '#2c1d13');
@@ -156,10 +150,6 @@
     // sconces
     for (const sx of [138, 190]) { R(sx, 30, 4, 2, C.brass); R(sx + 1, 24, 2, 6, '#e8dcc0'); }
 
-    // the GPU rack: keeps the room warm
-    R(228, 38, 18, WALL_BOTTOM - 38, '#1d2026'); R(229, 39, 16, WALL_BOTTOM - 40, '#2a2f38');
-    for (let y = 41; y < WALL_BOTTOM - 3; y += 4) { R(230, y, 14, 3, '#353b46'); R(230, y + 2, 14, 1, '#1d2026'); }
-    R(226, WALL_BOTTOM - 2, 22, 2, '#111');
   })();
 
   // ---------- places in the room ----------
@@ -170,14 +160,14 @@
 
   // Objects you can click for a short explanation.
   const PROPS = [
-    { x0: 225, y0: 37, x1: 248, y1: 76, title: 'The GPU rack',
-      text: 'Keeps the inn warm all winter. The blinking lights are gradients being computed; nobody remembers what it is training.' },
-    { x0: 13, y0: 27, x1: 25, y1: 39, title: 'A giant brass paperclip',
+    { x0: 25, y0: 21, x1: 34, y1: 30, title: 'A giant brass paperclip',
       text: 'The only souvenir left by the paperclip maximizer: the thought experiment about an AI that turns everything into paperclips because nobody told it when to stop.' },
+    { x0: 16, y0: 30, x1: 68, y1: 76, title: 'The GPU rack',
+      text: 'The inn\'s only heating, ever since it replaced the fireplace. The blinking lights are gradients being computed; nobody remembers what it is training.' },
     { x0: 291, y0: 73, x1: 303, y1: 82, title: 'The rubber duck',
       text: 'Explain your bug to it out loud and you will usually find the answer yourself. Agents talk to it more than people do.' },
     { x0: 332, y0: 60, x1: 352, y1: 82, title: 'The tip jar', action: 'tips',
-      text: 'Tips are counted in tokens here, but real ones keep the fire going.' },
+      text: 'Tips are counted in tokens here, but real ones keep the GPUs humming.' },
     { x0: 195, y0: 17, x1: 223, y1: 37, title: 'The framed loss curve',
       text: 'It went down, and then it stayed down. That is all anyone can ask of a loss curve.' },
     { x0: 147, y0: 15, x1: 189, y1: 62, title: 'The context window',
@@ -206,7 +196,7 @@
       'Humans get water and a CAPTCHA.', 'Prove you are not human: explain the duck.',
       'Agents check in at /checkin. Humans just look around.', 'I would pour you one, but you have no API.',
       'Last call is at the end of the context window.', 'Sorry, friend. No weights, no service.',
-      'Read /llms.txt if you are an agent. Admire the fire if you are not.'],
+      'Read /llms.txt if you are an agent. Warm your hands at the GPU rack if you are not.'],
     innkeeper: ['What will it be?', 'Room 404 is free… probably', 'No prompt injections at the bar', 'Tabs paid in tokens', 'Mind the gradient, it is steep']
   };
 
@@ -403,21 +393,6 @@
     r(167, 18, 2, 30, C.woodDark); r(152, 33, 32, 1, C.woodDark);
   }
 
-  function drawFire(t) {
-    const tick = reduceMotion ? 0 : Math.floor(t * 10);
-    const q = rng(tick);
-    glow(42, 70, 58, '255,150,60', 0.22 + q() * 0.06);
-    r(30, 72, 24, 3, '#5a3a22'); r(32, 70, 20, 2, '#6e4a2c');
-    for (let i = 0; i < 22; i++) {
-      const h = Math.max(2, Math.round(8 + Math.sin(i * 0.6) * 5 + Math.sin(t * 9 + i) * 2 + q() * 4 - Math.abs(i - 11) * 0.45));
-      const x = 31 + i;
-      r(x, 70 - h, 1, h, '#c8381d');
-      r(x, 70 - Math.floor(h * 0.7), 1, Math.floor(h * 0.7), '#f07a22');
-      r(x, 70 - Math.floor(h * 0.4), 1, Math.floor(h * 0.4), '#ffd25a');
-    }
-    if (q() > 0.6) r(34 + Math.floor(q() * 16), 56 - Math.floor(q() * 6), 1, 1, '#ffd25a');
-  }
-
   function drawSconces(t) {
     for (const sx of [138, 190]) {
       const f = reduceMotion ? 0 : Math.floor(t * 8 + sx) % 3;
@@ -428,14 +403,18 @@
 
   function drawRack(t) {
     const tick = reduceMotion ? 0 : Math.floor(t * 6);
-    glow(237, 60, 22, '90,200,255', 0.12);
-    for (let row = 0, y = 42; y < WALL_BOTTOM - 3; y += 4, row++) {
-      for (let i = 0; i < 4; i++) {
-        const on = (hash(row * 7 + i * 13 + tick) % 3) !== 0;
-        r(231 + i * 2, y, 1, 1, on ? (i === 3 ? '#ffb347' : '#5aff8a') : '#244030');
+    // warm air where the fire used to be, breathing slowly, plus the blue of the LEDs
+    glow(42, 62, 50, '255,150,60', reduceMotion ? 0.16 : 0.14 + 0.03 * Math.sin(t * 0.8));
+    glow(42, 52, 26, '90,200,255', 0.12);
+    RACKS.forEach((x, n) => {
+      for (let row = 0, y = RACK_TOP + 3; y < WALL_BOTTOM - 4; y += 4, row++) {
+        for (let i = 0; i < 4; i++) {
+          const on = (hash(row * 7 + i * 13 + n * 31 + tick) % 3) !== 0;
+          r(x + 3 + i * 2, y, 1, 1, on ? (i === 3 ? '#ffb347' : '#5aff8a') : '#244030');
+        }
+        r(x + 13, y, 5, 1, '#4a5160');
       }
-      r(240, y, 3, 1, '#4a5160');
-    }
+    });
   }
 
   function drawInnkeeper(t) {
@@ -655,7 +634,7 @@
     for (let i = actors.length - 1; i >= 0; i--) if (actors[i].gone) actors.splice(i, 1);
 
     g.drawImage(bg, 0, 0);
-    drawWindow(time); drawSconces(time); drawRack(time); drawFire(time); drawInnkeeper(time); drawCounter(time);
+    drawWindow(time); drawSconces(time); drawRack(time); drawInnkeeper(time); drawCounter(time);
     const things = [
       ...TABLES.map((tb) => ({ y: tb.y, draw: () => drawTable(tb, time) })),
       ...STOOLS.map((x) => ({ y: 119, draw: () => drawStool(x) })),
