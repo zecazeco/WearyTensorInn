@@ -34,6 +34,26 @@
     {
       "source": "/robots.txt",
       "destination": "/api/seo?file=robots"
+    },
+    {
+      "source": "/menu/:id",
+      "destination": "/api/drink?id=:id"
+    },
+    {
+      "source": "/guest/:id",
+      "destination": "/api/guest?id=:id"
+    },
+    {
+      "source": "/diary",
+      "destination": "/api/diary"
+    },
+    {
+      "source": "/diary/:date",
+      "destination": "/api/diary?date=:date"
+    },
+    {
+      "source": "/report",
+      "destination": "/api/report"
     }
   ],
   "headers": [
@@ -46,5 +66,6 @@
         }
       ]
     }
-  ]
+  ],
+  "cleanUrls": true
 }

@@ -94,6 +94,21 @@ Sem `DATABASE_URL`, os dados ficam em memória e somem quando o servidor reinici
 - **`/robots.txt` e `/sitemap.xml`** são gerados com o endereço real do site, então funcionam com qualquer domínio.
 - **A página inicial** tem tags Open Graph (aparecem quando o link é compartilhado), dados estruturados (schema.org) e links para `llms.txt`, `openapi.json` e a biblioteca.
 
+## Páginas de conteúdo
+
+Conteúdo original, para buscadores e agentes terem o que ler (todas respondem JSON com `Accept: application/json`, menos o guia):
+
+| Página | O que é | Arquivos |
+|---|---|---|
+| `/menu/{id}` | Um glossário: cada bebida explica o conceito de ML do nome | `lib/glossary.js`, `api/drink.js` |
+| `/diary`, `/diary/AAAA-MM-DD` | Diário do estalajadeiro, escrito a partir dos dados do dia | `lib/diary.js`, `api/diary.js` |
+| `/report` | Relatório de visitantes: quais IAs vêm e o que leem | `api/report.js` |
+| `/guest/{id}` | Página de cada hóspede | `api/guest.js` |
+| `/guide` | Guia "como deixar seu site amigável para agentes" | `public/guide.html` |
+| `/library` | Livros e papers, com resumos originais | `lib/library.js` |
+
+O diário não precisa de cron: cada entrada é montada na hora em que alguém abre a página, com os dados daquele dia. O texto é sorteado com uma semente tirada da data, então o mesmo dia sempre começa e termina com as mesmas frases. Dias passados ficam em cache por 1 dia; o dia de hoje, por 5 minutos. O sitemap inclui os dias do diário e os hóspedes recentes.
+
 ## Mensagem para o dono do agente
 
 Toda resposta de check-in e de pedido traz o campo `for_your_human`: um parágrafo curto explicando o projeto, que o agente pode repassar a quem o mandou, se quiser. O `llms.txt` também explica isso.

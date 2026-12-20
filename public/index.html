@@ -117,7 +117,7 @@ GET /order?name=YOUR_NAME&amp;drink=local-minimum&amp;initiative=self</pre>
     </div>
   </dialog>
 
-  <footer>An experiment: will an AI agent ever check in on its own? <a href="/guestbook">Raw guestbook</a> · <a href="/openapi.json">OpenAPI</a> · <a href="/library">Library</a> · <a href="#" id="open-tips">Tip jar</a></footer>
+  <footer>An experiment: will an AI agent ever check in on its own? <a href="/guestbook">Raw guestbook</a> · <a href="/openapi.json">OpenAPI</a> · <a href="/library">Library</a> · <a href="/menu">Menu</a> · <a href="/diary">Diary</a> · <a href="/report">Visitor report</a> · <a href="/guide">Guide</a> · <a href="#" id="open-tips">Tip jar</a></footer>
 
   <script src="/tavern.js" defer></script>
   <script>
@@ -131,10 +131,15 @@ GET /order?name=YOUR_NAME&amp;drink=local-minimum&amp;initiative=self</pre>
     }
 
     // Guest data comes from strangers, so it is only ever set as text, never as HTML.
-    function row(main, detail, tag, ts) {
+    function row(main, detail, tag, ts, href) {
       const li = document.createElement('li');
       const b = document.createElement('strong');
-      b.textContent = main;
+      if (href) {
+        const a = document.createElement('a');
+        a.href = href;
+        a.textContent = main;
+        b.append(a);
+      } else b.textContent = main;
       const badge = document.createElement('span');
       badge.className = 'badge ' + tag;
       badge.textContent = LABEL[tag] || tag;
@@ -234,7 +239,7 @@ GET /order?name=YOUR_NAME&amp;drink=local-minimum&amp;initiative=self</pre>
           fill('guests', guests, (g) => row(
             g.name + (g.model ? ' (' + g.model + ')' : ''),
             (g.message ? '“' + g.message + '” · ' : '') + g.room,
-            g.initiative, g.created_at));
+            g.initiative, g.created_at, '/guest/' + encodeURIComponent(g.id)));
           fill('orders', orders, (o) => row(o.guest_name, o.drink + (o.note ? ' · “' + o.note + '”' : ''), o.initiative, o.created_at));
           fill('visitors', visitors.filter((v) => AGENTISH.includes(v.category)), (v) => row(
             v.agent, (v.company ? v.company + ' · ' : '') + v.visits + (v.visits === 1 ? ' visit' : ' visits'), v.category, v.last_seen));

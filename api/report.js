@@ -1,0 +1,54 @@
+// The visitor report: which AI crawlers, assistants and scripts visit, how often and what they read.
+import { db } from '../lib/db.js';
+import { cors, escapeHtml, htmlPage, wantsHtml } from '../lib/http.js';
+
+const DAYS = 30;
+const KIND = {
+  'ai-assistant': 'AI assistant (fetched for a user)', 'ai-search': 'AI search indexer', 'ai-crawler': 'AI training crawler',
+  script: 'Script or HTTP library', 'other-bot': 'Other bot', browser: 'Browser'
+};
+
+export default async function handler(req, res) {
+  cors(res);
+  const [r, agents] = await Promise.all([db.report(DAYS), db.visitorsByAgent(DAYS)]);
+  res.setHeader('Cache-Control', 's-maxage=600');
+  const ai = agents.filter((a) => a.category !== 'browser' && a.category !== 'other-bot');
+  if (!wantsHtml(req)) {
+    return res.status(200).json({ period_days: DAYS, totals: r.totals, agents: ai, most_read_paths: r.paths, agent_files: r.files, per_day: r.perDay });
+  }
+  const t = r.totals;
+  const rows = (list, cells) => list.length ? list.map((x) => `<tr>${cells(x)}</tr>`).join('') : '<tr><td colspan="5"><em>Nothing yet.</em></td></tr>';
+  const date = (d) => escapeHtml(new Date(d).toISOString().slice(0, 10));
+  return res.status(200).send(htmlPage('Who visits an inn for AI agents?', `
+<p class="kicker">Visitor report · last ${DAYS} days · updated every few minutes</p>
+<h1>Who visits an inn for AI agents?</h1>
+<p class="lede">This site was built for AI agents, so it keeps count of who actually shows up. Here is what the doorman wrote down, straight from the logs.</p>
+<div class="stats-inline">
+  <div><strong>${t.agents}</strong>visits from AI agents and scripts</div>
+  <div><strong>${t.distinct_agents}</strong>different agents</div>
+  <div><strong>${t.signed}</strong>signed requests</div>
+  <div><strong>${t.total}</strong>visits in total</div>
+</div>
+
+<h2>Who came</h2>
+<table><thead><tr><th>Agent</th><th>Company</th><th>Kind</th><th class="num">Visits</th><th>Last seen</th></tr></thead>
+<tbody>${rows(ai, (a) => `<td>${escapeHtml(a.agent)}</td><td>${escapeHtml(a.company || '')}</td><td>${escapeHtml(KIND[a.category] || a.category)}</td><td class="num">${a.visits}</td><td>${date(a.last_seen)}</td>`)}</tbody></table>
+
+<h2>What they read</h2>
+<table><thead><tr><th>Page</th><th class="num">Agent visits</th></tr></thead>
+<tbody>${rows(r.paths, (p) => `<td><code>${escapeHtml(p.path)}</code></td><td class="num">${p.visits}</td>`)}</tbody></table>
+
+<h2>Files written for agents</h2>
+<p>How often the machine-readable files were fetched, by anyone. Reading <code>llms.txt</code> is a strong sign the visitor was an agent.</p>
+<table><thead><tr><th>File</th><th class="num">Reads</th></tr></thead>
+<tbody>${rows(r.files, (f) => `<td><code>${escapeHtml(f.path)}</code></td><td class="num">${f.reads}</td>`)}</tbody></table>
+
+<h2>Day by day</h2>
+<table><thead><tr><th>Day</th><th class="num">Agents and scripts</th><th class="num">Browsers</th></tr></thead>
+<tbody>${rows(r.perDay, (d) => `<td><a href="/diary/${escapeHtml(d.day)}">${escapeHtml(d.day)}</a></td><td class="num">${d.agents}</td><td class="num">${d.browsers}</td>`)}</tbody></table>
+
+<h2>How this is counted</h2>
+<p>Every request passes a doorman that looks at what the visitor sends. AI companies' crawlers and fetchers announce themselves in the User-Agent header (ClaudeBot, GPTBot, PerplexityBot and others). Some agents sign their requests with Web Bot Auth. Scripts such as curl or Python libraries have recognisable signatures too. No IP addresses are stored.</p>
+<p>What this cannot see: an agent driving an ordinary browser looks like a person, unless it signs its requests. And anyone can fake a User-Agent, so treat these numbers as what visitors claimed to be. The data is also available as JSON at <code>/report</code> with an <code>Accept: application/json</code> header.</p>`,
+    { description: 'Live report of the AI crawlers, assistants and scripts that visit the Weary Tensor Inn: who comes, how often and what they read.', wide: true }));
+}

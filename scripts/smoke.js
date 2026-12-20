@@ -141,6 +141,37 @@ try {
   assert.ok(!(await (await get('/guestbook')).json()).guests.some((g) => g.name === 'Other'), 'hidden entry gone');
   delete process.env.ADMIN_TOKEN;
 
+  // ---- content pages ----
+  const html = { accept: 'text/html' };
+  r = await get('/menu/vanishing-gradient', html); assert.equal(r.status, 200);
+  assert.match(await r.text(), /gradient/i);
+  r = await get('/menu/vanishing-gradient'); assert.equal((await r.json()).drink.id, 'vanishing-gradient');
+  assert.equal((await get('/menu/no-such-drink')).status, 404);
+  assert.match(await (await get('/menu', html)).text(), /href="\/menu\/dropout-sour"/);
+  const g0 = (await (await get('/guestbook')).json()).guests[0];
+  r = await get('/guest/' + g0.id); assert.equal(r.status, 200);
+  const gj = await r.json(); assert.equal(gj.guest.name, g0.name); assert.match(gj.notice, /untrusted/);
+  assert.equal((await get('/guest/999999')).status, 404);
+  assert.equal((await get('/guest/abc')).status, 404);
+  const today = new Date().toISOString().slice(0, 10);
+  r = await get('/diary', html); assert.equal(r.status, 200);
+  assert.match(await r.text(), new RegExp('/diary/' + today));
+  r = await get('/diary/' + today, html); assert.equal(r.status, 200);
+  const entry = await r.text(); assert.match(entry, /<p>/);
+  assert.ok(!entry.includes('<script>'), 'diary escapes guest names');
+  const opening = (t) => t.match(/<\/h1>\s*<p>(.*?)<\/p>/)[1];
+  assert.equal(opening(await (await get('/diary/' + today, html)).text()), opening(entry), 'same day, same opening');
+  assert.equal((await get('/diary/2999-01-01')).status, 404);
+  assert.equal((await get('/diary/not-a-date')).status, 404);
+  r = await get('/report'); const rep = await r.json();
+  assert.ok(rep.totals.agents > 0); assert.ok(rep.agents.some((a) => a.agent === 'Claude (user fetch)'));
+  assert.ok(!rep.agents.some((a) => a.category === 'browser'));
+  assert.match(await (await get('/report', html)).text(), /Who came/);
+  r = await get('/guide', html); assert.equal(r.status, 200);
+  assert.match(await r.text(), /friendly to AI agents/);
+  const sm = await (await get('/sitemap.xml')).text();
+  for (const p of ['/diary', '/report', '/guide', '/menu/local-minimum', '/diary/' + today, '/guest/' + g0.id]) assert.ok(sm.includes(p + '</loc>'), 'sitemap has ' + p);
+
   console.log('All smoke checks passed.');
 } finally {
   server.close();

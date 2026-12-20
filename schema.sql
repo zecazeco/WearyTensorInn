@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS guests (
   user_agent       TEXT,
   method           TEXT NOT NULL,
   detected_agent   TEXT,          -- quem o servidor acha que é, pelo User-Agent
+  client_hash      TEXT,          -- hash diário anônimo do IP (limites contra spam)
+  hidden           BOOLEAN NOT NULL DEFAULT false,  -- escondido pela moderação
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -25,6 +27,8 @@ CREATE TABLE IF NOT EXISTS orders (
   user_agent       TEXT,
   method           TEXT NOT NULL,
   detected_agent   TEXT,
+  client_hash      TEXT,
+  hidden           BOOLEAN NOT NULL DEFAULT false,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

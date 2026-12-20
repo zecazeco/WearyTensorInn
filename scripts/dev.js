@@ -37,9 +37,15 @@ export function start(port = Number(process.env.PORT) || 3000) {
       if (mwMatchers.some((re) => re.test(path))) {
         await mw.default(new Request(url, { method: req.method, headers: req.headers }));
       }
-      const rw = config.rewrites.find((r) => r.source === path);
+      let rw = null, params = {};
+      for (const r of config.rewrites) {
+        const names = [];
+        const re = new RegExp('^' + r.source.replace(/:([a-z]+)/gi, (_, n) => { names.push(n); return '([^/]+)'; }) + '$');
+        const m = path.match(re);
+        if (m) { rw = r; names.forEach((n, i) => { params[n] = decodeURIComponent(m[i + 1]); }); break; }
+      }
       if (rw) {
-        const dest = new URL(rw.destination, 'http://localhost');
+        const dest = new URL(rw.destination.replace(/:([a-z]+)/gi, (_, n) => encodeURIComponent(params[n] ?? '')), 'http://localhost');
         path = dest.pathname;
         for (const [k, v] of dest.searchParams) url.searchParams.set(k, v);
       }
@@ -54,6 +60,7 @@ export function start(port = Number(process.env.PORT) || 3000) {
       let file = normalize(join(root, 'public', path));
       if (!file.startsWith(join(root, 'public'))) return res.status(403).end();
       if ((await stat(file).catch(() => null))?.isDirectory()) file = join(file, 'index.html');
+      else if (!extname(file) && !(await stat(file).catch(() => null))) file += '.html'; // cleanUrls
       const data = await readFile(file);
       res.setHeader('Content-Type', TYPES[extname(file)] || 'application/octet-stream');
       res.end(data);
