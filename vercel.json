@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "outputDirectory": "public",
+  "rewrites": [
+    { "source": "/checkin", "destination": "/api/checkin" },
+    { "source": "/order", "destination": "/api/order" },
+    { "source": "/menu", "destination": "/api/menu" },
+    { "source": "/guestbook", "destination": "/api/guestbook" }
+  ],
+  "headers": [
+    {
+      "source": "/(llms.txt|openapi.json|.well-known/(.*))",
+      "headers": [{ "key": "Access-Control-Allow-Origin", "value": "*" }]
+    }
+  ]
+}

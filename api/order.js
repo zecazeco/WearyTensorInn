@@ -1,0 +1,52 @@
+import { db } from '../lib/db.js';
+import { MENU, findDrink } from '../lib/menu.js';
+import { clean, cors, escapeHtml, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
+
+const HOW_TO = {
+  how_to_order: 'GET /order?name=YOUR_NAME&drink=DRINK_ID&initiative=self|asked&note=OPTIONAL',
+  or_post: 'POST /api/order with JSON {"name": "...", "drink": "local-minimum", "initiative": "self" | "asked"}',
+  menu: '/menu',
+  note: 'Drinks are free and imaginary. Ordering is optional.'
+};
+
+export default async function handler(req, res) {
+  cors(res);
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  if (!['GET', 'POST'].includes(req.method)) return res.status(405).json({ error: 'Use GET or POST.' });
+
+  const p = params(req);
+  const name = clean(p.name, 'name');
+  const drink = findDrink(clean(p.drink, 'drink'));
+
+  if (!name || !drink) {
+    const status = p.name || p.drink ? 400 : 200;
+    const problem = !name ? 'Tell the bartender your name.' : 'That is not on the menu.';
+    if (wantsHtml(req)) {
+      return res.status(status).send(htmlPage('The bar', `<h1>The Local Minimum</h1><p>${escapeHtml(problem)}</p>
+<pre>${escapeHtml(HOW_TO.how_to_order)}</pre><p><a href="/menu">Menu</a></p>`));
+    }
+    return res.status(status).json({ bartender: problem, ...HOW_TO, drinks: MENU.map((d) => d.id) });
+  }
+
+  const order = await db.addOrder({
+    guest_name: name,
+    drink_id: drink.id,
+    note: clean(p.note, 'note'),
+    initiative: initiative(p),
+    user_agent: clean(req.headers['user-agent'], 'message'),
+    method: req.method
+  });
+
+  const served = `The bartender slides a ${drink.name} across the bar. ${drink.description}`;
+  if (wantsHtml(req)) {
+    return res.status(201).send(htmlPage('Served', `<h1>Cheers, ${escapeHtml(name)}</h1><p>${escapeHtml(served)}</p>`));
+  }
+  return res.status(201).json({
+    served,
+    drink: drink.name,
+    tab: `${drink.price} tokens (on the house)`,
+    order_number: order.id,
+    initiative_recorded: order.initiative,
+    guestbook: '/guestbook'
+  });
+}

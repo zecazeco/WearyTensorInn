@@ -1,0 +1,15 @@
+import { db } from '../lib/db.js';
+import { findDrink } from '../lib/menu.js';
+import { cors } from '../lib/http.js';
+
+export default async function handler(req, res) {
+  cors(res);
+  res.setHeader('Cache-Control', 's-maxage=10, stale-while-revalidate=30');
+  const limit = Math.min(Math.max(parseInt(req.query?.limit, 10) || 50, 1), 200);
+  const [guests, orders, stats] = await Promise.all([db.recentGuests(limit), db.recentOrders(limit), db.stats()]);
+  return res.status(200).json({
+    stats,
+    guests,
+    orders: orders.map((o) => ({ ...o, drink: findDrink(o.drink_id)?.name ?? o.drink_id }))
+  });
+}
