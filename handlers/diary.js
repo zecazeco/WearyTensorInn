@@ -12,7 +12,7 @@ export default async function handler(req, res) {
 
   if (!date) {
     const days = await db.activeDays(60);
-    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.setHeader('Cache-Control', 's-maxage=300');
     if (!wantsHtml(req)) return res.status(200).json({ diary: days.map((d) => ({ ...d, page: `/diary/${d.day}` })) });
     const items = days.length
       ? `<ul>${days.map((d) => `<li><a href="/diary/${d.day}">${pretty(d.day)}</a> <small>${d.guests} guests · ${d.orders} drinks · ${d.visits} agent visits</small></li>`).join('')}</ul>`
@@ -30,7 +30,7 @@ export default async function handler(req, res) {
   const entry = writeEntry(date, data);
   const quiet = !data.guests.length && !data.orders.length && !data.visits.some((v) => v.category !== 'browser');
   // Past days never change; today is still being written.
-  res.setHeader('Cache-Control', date < today ? 'public, max-age=3600' : 'public, max-age=300');
+  res.setHeader('Cache-Control', date < today ? 's-maxage=86400' : 's-maxage=300');
   if (!wantsHtml(req)) return res.status(200).json({ date, entry: entry.paragraphs, guests: entry.guests.map((g) => `/guest/${g.id}`) });
 
   const prev = new Date(Date.parse(date + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10);

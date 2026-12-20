@@ -11,7 +11,7 @@ export default function handler(req, res) {
   if (!entry) {
     return res.status(404).send(htmlPage('Not on the menu', `<h1>Not on the menu</h1><p>The bartender has never heard of that one. <a href="/menu">See the menu</a>.</p>`));
   }
-  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.setHeader('Cache-Control', 's-maxage=86400');
   const order = `/order?name=YOUR_NAME&drink=${drink.id}&initiative=self`;
   if (!wantsHtml(req)) {
     return res.status(200).json({ drink, concept: entry.concept, in_one_sentence: entry.oneLine, explanation: entry.body, related: entry.related.map((id) => `/menu/${id}`), further_reading: readingFor(drink.id).map((p) => ({ title: p.title, authors: p.authors, year: p.year, url: p.url })), order_with: order });
