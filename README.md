@@ -126,7 +126,6 @@ Sem nenhuma delas, o pote de gorjetas diz que ainda não está aberto. O site e 
   ```
 
   Use `type=order` para pedidos e `action=show` para mostrar de novo. Sem `ADMIN_TOKEN`, essa rota fica desligada.
-- **Visitas com mais de 90 dias são apagadas** aos poucos, para o banco não crescer sem parar.
 
 ## Branches
 
