@@ -1,4 +1,5 @@
 import { db } from '../lib/db.js';
+import { identify } from '../lib/agents.js';
 import { MENU, findDrink } from '../lib/menu.js';
 import { clean, cors, escapeHtml, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
 
@@ -34,7 +35,8 @@ export default async function handler(req, res) {
     note: clean(p.note, 'note'),
     initiative: initiative(p),
     user_agent: clean(req.headers['user-agent'], 'message'),
-    method: req.method
+    method: req.method,
+    detected_agent: identify(req.headers).agent
   });
 
   const served = `The bartender slides a ${drink.name} across the bar. ${drink.description}`;

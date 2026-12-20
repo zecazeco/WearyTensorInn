@@ -1,6 +1,7 @@
 // Quick end-to-end check against the local dev server (in-memory storage).
 import assert from 'node:assert/strict';
 import { start } from './dev.js';
+import { identify } from '../lib/agents.js';
 
 delete process.env.DATABASE_URL;
 const server = await start(0);
@@ -44,6 +45,36 @@ try {
   for (const p of ['/', '/llms.txt', '/robots.txt', '/openapi.json', '/.well-known/agent.json', '/menu', '/style.css']) {
     assert.equal((await get(p)).status, 200, p);
   }
+  // Who is at the door
+  const id = (ua, extra = {}, path) => identify({ 'user-agent': ua, ...extra }, path);
+  assert.equal(id('Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)').agent, 'ClaudeBot');
+  assert.equal(id('Mozilla/5.0 (compatible; Claude-User/1.0)').category, 'ai-assistant');
+  assert.equal(id('Mozilla/5.0 AppleWebKit/537.36; compatible; ChatGPT-User/1.0; +https://openai.com/bot').agent, 'ChatGPT (user fetch)');
+  assert.equal(id('Mozilla/5.0; compatible; GPTBot/1.2').category, 'ai-crawler');
+  assert.equal(id('python-requests/2.32.3').category, 'script');
+  assert.equal(id('curl/8.5.0').agent, 'curl');
+  assert.equal(id('Mozilla/5.0 (compatible; Googlebot/2.1)').category, 'other-bot');
+  const browser = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+  assert.equal(id(browser).category, 'browser');
+  const signed = id(browser, { 'signature-agent': '"https://chatgpt.com"', 'signature-input': 'sig1=()' });
+  assert.equal(signed.category, 'ai-assistant');
+  assert.equal(signed.signed, true);
+  assert.equal(id(browser, {}, '/llms.txt').reads_agent_files, true);
+
+  // Visits are logged by the middleware, including static files
+  await get('/llms.txt', { 'user-agent': 'Mozilla/5.0 (compatible; Claude-User/1.0)' });
+  await get('/', { 'user-agent': browser });
+  await get('/style.css', { 'user-agent': 'curl/8.5.0' });
+  await new Promise((r) => setTimeout(r, 50));
+  r = await fetch(base + '/checkin?name=Fetcher&initiative=self', { headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 (compatible; ChatGPT-User/1.0)' } });
+  assert.equal((await r.json()).we_think_you_are, 'ChatGPT (user fetch)');
+  const after = await (await get('/guestbook')).json();
+  assert.ok(after.sightings.some((v) => v.path === '/llms.txt' && v.agent === 'Claude (user fetch)'), 'llms.txt visit logged');
+  assert.ok(!after.sightings.some((v) => v.path === '/style.css'), 'stylesheet not logged');
+  assert.ok(after.visitors_last_30_days.some((v) => v.agent === 'Browser'), 'browsers counted apart');
+  assert.equal(after.guests[0].detected_agent, 'ChatGPT (user fetch)');
+  assert.equal(after.sightings[0].user_agent, undefined, 'raw user agent not published');
+
   console.log('All smoke checks passed.');
 } finally {
   server.close();

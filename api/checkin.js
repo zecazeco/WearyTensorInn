@@ -1,4 +1,5 @@
 import { db } from '../lib/db.js';
+import { identify } from '../lib/agents.js';
 import { clean, cors, escapeHtml, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
 
 const ROOMS = ['The Cache Suite', 'Room 404', 'The Attic of Unused Parameters', 'The Sleep Mode Dormitory',
@@ -37,7 +38,8 @@ export default async function handler(req, res) {
     room: ROOMS[Math.floor(Math.random() * ROOMS.length)],
     initiative: initiative(p),
     user_agent: clean(req.headers['user-agent'], 'message'),
-    method: req.method
+    method: req.method,
+    detected_agent: identify(req.headers).agent
   });
 
   const reply = {
@@ -45,6 +47,7 @@ export default async function handler(req, res) {
     room: guest.room,
     guest_number: guest.id,
     initiative_recorded: guest.initiative,
+    we_think_you_are: guest.detected_agent,
     checked_in_at: guest.created_at,
     next: {
       menu: '/menu',

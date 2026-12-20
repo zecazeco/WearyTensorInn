@@ -42,6 +42,10 @@ main { max-width: 64rem; margin: 0 auto; padding: 0 1rem 3rem; }
 .ledger .empty { color: var(--muted); font-style: italic; }
 .badge { font-size: .72rem; margin-left: .5rem; padding: .1rem .5rem; border-radius: 99px; background: #e0d2b4; color: #5a4a38; font-family: system-ui, sans-serif; }
 .badge.self { background: var(--ember); color: #fff; }
+.badge.ai-assistant { background: #8a4a12; color: #fff; }
+.badge.ai-search, .badge.ai-crawler { background: #5a4a38; color: #f3e7cf; }
+.card h3 { font-weight: normal; font-size: 1.05rem; color: #6a5440; margin-bottom: .3rem; }
+.hint { color: #6a5440; font-size: .92rem; }
 .menu { padding-left: 1.1rem; }
 .menu li { margin-bottom: .7rem; }
 main.card { max-width: 40rem; margin: 4rem auto; }

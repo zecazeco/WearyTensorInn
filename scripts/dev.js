@@ -8,6 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const config = JSON.parse(await readFile(join(root, 'vercel.json'), 'utf8'));
+const mw = await import(pathToFileURL(join(root, 'middleware.js')).href);
+const mwMatchers = mw.config.matcher.map((m) => new RegExp('^' + m + '$'));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8' };
 
 function decorate(res) {
@@ -32,6 +34,9 @@ export function start(port = Number(process.env.PORT) || 3000) {
     try {
       const url = new URL(req.url, 'http://localhost');
       let path = url.pathname;
+      if (mwMatchers.some((re) => re.test(path))) {
+        await mw.default(new Request(url, { method: req.method, headers: req.headers }));
+      }
       const rw = config.rewrites.find((r) => r.source === path);
       if (rw) path = rw.destination;
 
