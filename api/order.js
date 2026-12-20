@@ -25,7 +25,7 @@ export default async function handler(req, res) {
     const problem = !name ? 'Tell the bartender your name.' : 'That is not on the menu.';
     if (wantsHtml(req)) {
       return res.status(status).send(htmlPage('The bar', `<h1>The bar</h1><p>${escapeHtml(problem)}</p>
-<pre>${escapeHtml(HOW_TO.how_to_order)}</pre><p><a href="/menu">Menu</a></p>`));
+<pre>${escapeHtml(HOW_TO.how_to_order)}</pre><p><a href="/menu">Menu</a></p>`, { noindex: true }));
     }
     return res.status(status).json({ bartender: problem, ...HOW_TO, drinks: MENU.map((d) => d.id) });
   }
@@ -53,7 +53,7 @@ export default async function handler(req, res) {
 
   const served = `The bartender slides a ${drink.name} across the bar. ${drink.description}`;
   if (wantsHtml(req)) {
-    return res.status(201).send(htmlPage('Served', `<h1>Cheers, ${escapeHtml(name)}</h1><p>${escapeHtml(served)}</p>`));
+    return res.status(201).send(htmlPage('Served', `<h1>Cheers, ${escapeHtml(name)}</h1><p>${escapeHtml(served)}</p>`, { noindex: true }));
   }
   return res.status(201).json({
     served,

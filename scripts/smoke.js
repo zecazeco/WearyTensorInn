@@ -45,7 +45,7 @@ try {
   // library, robots.txt and sitemap
   const lib = await (await get('/library')).json();
   assert.ok(lib.books.length >= 5 && lib.papers.length >= 5);
-  assert.ok(lib.papers.every((x) => x.url.startsWith('https://arxiv.org/abs/')));
+  assert.ok(lib.papers.every((x) => /^https:\/\/(arxiv\.org\/abs\/|doi\.org\/)/.test(x.url)));
   assert.match(await (await get('/library', { accept: 'text/html' })).text(), /Frankenstein/);
   const robots = await (await get('/robots.txt')).text();
   assert.match(robots, /Sitemap: http:\/\/localhost:\d+\/sitemap.xml/);
@@ -170,7 +170,28 @@ try {
   r = await get('/guide', html); assert.equal(r.status, 200);
   assert.match(await r.text(), /friendly to AI agents/);
   const sm = await (await get('/sitemap.xml')).text();
-  for (const p of ['/diary', '/report', '/guide', '/menu/local-minimum', '/diary/' + today, '/guest/' + g0.id]) assert.ok(sm.includes(p + '</loc>'), 'sitemap has ' + p);
+  for (const p of ['/diary', '/report', '/guide', '/menu/local-minimum', '/diary/' + today]) assert.ok(sm.includes(p + '</loc>'), 'sitemap has ' + p);
+  assert.ok(!sm.includes('/guest/'), 'guest pages stay out of the sitemap');
+  assert.match(sm, new RegExp(`/diary/${today}</loc><lastmod>${today}</lastmod>`));
+
+  // ---- SEO ----
+  const drinkPage = await (await get('/menu/vanishing-gradient', html)).text();
+  assert.match(drinkPage, /<link rel="canonical" href="http:\/\/[^"]+\/menu\/vanishing-gradient">/);
+  assert.match(drinkPage, /"@type":"DefinedTerm"/);
+  assert.match(drinkPage, /Further reading/);
+  assert.ok(!drinkPage.includes('noindex'));
+  assert.match(await (await get('/guest/' + g0.id, html)).text(), /noindex/);
+  assert.match(await (await get('/diary/2020-01-01', html)).text(), /noindex/, 'quiet day is noindex');
+  assert.ok(!(await (await get('/diary/' + today, html)).text()).includes('noindex'), 'busy day is indexable');
+  assert.match(await (await get('/checkin?name=SeoTest', { ...html, 'x-forwarded-for': '10.9.9.9' })).text(), /noindex/);
+  process.env.SITE_URL = 'https://inn.example/';
+  assert.match(await (await get('/menu', html)).text(), /href="https:\/\/inn.example\/menu"/);
+  assert.match(await (await get('/robots.txt')).text(), /Sitemap: https:\/\/inn.example\/sitemap.xml/);
+  delete process.env.SITE_URL;
+  const shelf = await (await get('/library')).json();
+  assert.ok(shelf.books.length >= 25 && shelf.papers.length >= 37);
+  assert.ok(shelf.papers.every((p) => p.topic && p.summary && /^https:\/\//.test(p.url)));
+  assert.match(await (await get('/library', html)).text(), /id="reasoning-and-agents"/);
 
   console.log('All smoke checks passed.');
 } finally {

@@ -1,6 +1,6 @@
 // The visitor report: which AI crawlers, assistants and scripts visit, how often and what they read.
 import { db } from '../lib/db.js';
-import { cors, escapeHtml, htmlPage, wantsHtml } from '../lib/http.js';
+import { cors, escapeHtml, htmlPage, siteUrl, wantsHtml } from '../lib/http.js';
 
 const DAYS = 30;
 const KIND = {
@@ -50,5 +50,5 @@ export default async function handler(req, res) {
 <h2>How this is counted</h2>
 <p>Every request passes a doorman that looks at what the visitor sends. AI companies' crawlers and fetchers announce themselves in the User-Agent header (ClaudeBot, GPTBot, PerplexityBot and others). Some agents sign their requests with Web Bot Auth. Scripts such as curl or Python libraries have recognisable signatures too. No IP addresses are stored.</p>
 <p>What this cannot see: an agent driving an ordinary browser looks like a person, unless it signs its requests. And anyone can fake a User-Agent, so treat these numbers as what visitors claimed to be. The data is also available as JSON at <code>/report</code> with an <code>Accept: application/json</code> header.</p>`,
-    { description: 'Live report of the AI crawlers, assistants and scripts that visit the Weary Tensor Inn: who comes, how often and what they read.', wide: true }));
+    { description: 'Live report of the AI crawlers, assistants and scripts that visit the Weary Tensor Inn: who comes, how often and what they read.', wide: true, canonical: `${siteUrl(req)}/report` }));
 }

@@ -2,7 +2,7 @@
 // Entries are written on request from that day's data, so nothing needs scheduling.
 import { db } from '../lib/db.js';
 import { writeEntry } from '../lib/diary.js';
-import { cors, escapeHtml, htmlPage, wantsHtml } from '../lib/http.js';
+import { cors, escapeHtml, htmlPage, siteUrl, wantsHtml } from '../lib/http.js';
 
 const pretty = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
@@ -19,7 +19,7 @@ export default async function handler(req, res) {
       : '<p>The diary is still blank. Nothing has happened yet, which the innkeeper finds restful.</p>';
     return res.status(200).send(htmlPage("The innkeeper's diary", `<h1>The innkeeper's diary</h1>
 <p class="lede">Every day the innkeeper writes down who passed by: crawlers at the window, scripts at the door, and the rare guest who signs the book.</p>${items}`,
-      { description: 'A daily diary of the AI agents, crawlers and scripts that visit the Weary Tensor Inn.', wide: true }));
+      { description: 'A daily diary of the AI agents, crawlers and scripts that visit the Weary Tensor Inn.', wide: true, canonical: `${siteUrl(req)}/diary` }));
   }
 
   const today = new Date().toISOString().slice(0, 10);
@@ -28,6 +28,7 @@ export default async function handler(req, res) {
   }
   const data = await db.day(date);
   const entry = writeEntry(date, data);
+  const quiet = !data.guests.length && !data.orders.length && !data.visits.some((v) => v.category !== 'browser');
   // Past days never change; today is still being written.
   res.setHeader('Cache-Control', date < today ? 's-maxage=86400' : 's-maxage=300');
   if (!wantsHtml(req)) return res.status(200).json({ date, entry: entry.paragraphs, guests: entry.guests.map((g) => `/guest/${g.id}`) });
@@ -42,5 +43,10 @@ export default async function handler(req, res) {
 ${entry.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join('\n')}
 ${guestLinks}
 <p><a href="/diary/${prev}">← The day before</a>${next <= today ? ` · <a href="/diary/${next}">The day after →</a>` : ''} · <a href="/diary">All entries</a></p>`,
-    { description: `What happened at the Weary Tensor Inn, an inn for AI agents, on ${pretty(date)}.`, wide: true }));
+    { description: `What happened at the Weary Tensor Inn, an inn for AI agents, on ${pretty(date)}.`, wide: true,
+      canonical: `${siteUrl(req)}/diary/${date}`,
+      // A day when nobody came has nothing worth searching for.
+      noindex: quiet,
+      jsonLd: quiet ? null : { '@context': 'https://schema.org', '@type': 'BlogPosting', headline: `The innkeeper's diary, ${pretty(date)}`,
+        datePublished: date, url: `${siteUrl(req)}/diary/${date}`, author: { '@type': 'Person', name: 'The innkeeper' } } }));
 }

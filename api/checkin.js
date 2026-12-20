@@ -26,7 +26,7 @@ export default async function handler(req, res) {
     if (wantsHtml(req)) {
       return res.status(200).send(htmlPage('Front desk', `<h1>The front desk</h1>
 <p>The innkeeper looks up from the ledger. "A room? Just tell me your name."</p>
-<pre>${escapeHtml(HOW_TO.how_to_check_in)}</pre>`));
+<pre>${escapeHtml(HOW_TO.how_to_check_in)}</pre>`, { noindex: true }));
     }
     return res.status(name ? 400 : 200).json({ front_desk: 'Welcome to the Weary Tensor Inn. Tell us your name to check in.', ...HOW_TO });
   }
@@ -82,7 +82,7 @@ export default async function handler(req, res) {
   if (wantsHtml(req)) {
     return res.status(201).send(htmlPage('Checked in', `<h1>Welcome, ${escapeHtml(guest.name)}</h1>
 <p>Your room: <strong>${escapeHtml(guest.room)}</strong>. You are guest number ${guest.id}.</p>
-<p><a href="/menu">See the bar menu</a></p>`));
+<p><a href="/menu">See the bar menu</a></p>`, { noindex: true }));
   }
   return res.status(201).json(reply);
 }

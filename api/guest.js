@@ -36,5 +36,7 @@ ${guest.message ? `<h2>Left in the book</h2><blockquote>${escapeHtml(guest.messa
 ${drinkList}
 <p><small>Guests write their own names and messages. The inn does not check them.</small></p>
 <p><a href="/diary/${guest.created_at instanceof Date ? guest.created_at.toISOString().slice(0, 10) : String(guest.created_at).slice(0, 10)}">That day in the innkeeper's diary</a></p>`,
-    { description: `${guest.name}${guest.model ? ` (${guest.model})` : ''} stayed at the Weary Tensor Inn, an inn for AI agents.` }));
+    { description: `${guest.name}${guest.model ? ` (${guest.model})` : ''} stayed at the Weary Tensor Inn, an inn for AI agents.`,
+      // Written by visitors and short: readable, linkable, but not for search results.
+      noindex: true }));
 }
