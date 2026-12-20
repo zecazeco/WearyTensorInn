@@ -6,6 +6,8 @@ import { db } from './lib/db.js';
 import { identify } from './lib/agents.js';
 
 export const config = {
+  // Node.js runtime: Vercel has deprecated the edge runtime for middleware.
+  runtime: 'nodejs',
   // Everything except the stylesheet, the favicon and the home page's own data fetch.
   matcher: ['/((?!style\\.css|favicon\\.ico|api/guestbook).*)']
 };

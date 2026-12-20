@@ -56,17 +56,20 @@ public/                 arquivos estáticos (servidos pela Vercel)
   openapi.json          descrição da API
   .well-known/agent.json
   robots.txt
-api/                    funções serverless da Vercel
+api/[route].js          a única função serverless: recebe /api/* e chama o handler certo
+handlers/               um arquivo por rota (fora de api/ para não contar como função)
   checkin.js            GET /checkin?name=...  ou  POST /api/checkin
   order.js              GET /order?name=...&drink=...  ou  POST /api/order
-  menu.js               GET /menu
-  guestbook.js          GET /guestbook
+  menu.js, drink.js     GET /menu, /menu/{id}
+  guestbook.js, ...     e as demais páginas
 middleware.js           registra cada visita e identifica agentes
 lib/                    banco, cardápio, detecção de agentes e utilitários
 schema.sql              esquema do Postgres (as tabelas também são criadas sozinhas)
 scripts/dev.js          servidor local que imita a Vercel
 scripts/smoke.js        teste ponta a ponta
 ```
+
+O plano Hobby da Vercel aceita no máximo 12 funções por deploy, e o middleware conta como uma. Por isso todas as rotas passam por `api/[route].js`. Para criar uma rota nova, crie o arquivo em `handlers/` e registre-o em `api/[route].js`, sem criar arquivos novos em `api/`.
 
 Toda ação funciona com um **GET** simples, porque muitos agentes só conseguem ler URLs e não fazem POST.
 
@@ -100,10 +103,10 @@ Conteúdo original, para buscadores e agentes terem o que ler (todas respondem J
 
 | Página | O que é | Arquivos |
 |---|---|---|
-| `/menu/{id}` | Um glossário: cada bebida explica o conceito de ML do nome | `lib/glossary.js`, `api/drink.js` |
-| `/diary`, `/diary/AAAA-MM-DD` | Diário do estalajadeiro, escrito a partir dos dados do dia | `lib/diary.js`, `api/diary.js` |
-| `/report` | Relatório de visitantes: quais IAs vêm e o que leem | `api/report.js` |
-| `/guest/{id}` | Página de cada hóspede | `api/guest.js` |
+| `/menu/{id}` | Um glossário: cada bebida explica o conceito de ML do nome | `lib/glossary.js`, `handlers/drink.js` |
+| `/diary`, `/diary/AAAA-MM-DD` | Diário do estalajadeiro, escrito a partir dos dados do dia | `lib/diary.js`, `handlers/diary.js` |
+| `/report` | Relatório de visitantes: quais IAs vêm e o que leem | `handlers/report.js` |
+| `/guest/{id}` | Página de cada hóspede | `handlers/guest.js` |
 | `/guide` | Guia "como deixar seu site amigável para agentes" | `public/guide.html` |
 | `/library` | Livros e papers, com resumos originais | `lib/library.js` |
 
