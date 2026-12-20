@@ -262,6 +262,8 @@ GET /order?name=YOUR_NAME&amp;drink=local-minimum&amp;initiative=self</pre>
       load();
       // New guests walk in through the door without reloading the page.
       setInterval(() => { if (!document.hidden) load(); }, 30000);
+      // Polling pauses in a background tab; catch up as soon as the tab is visible again.
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
     });
   </script>
 </body>
