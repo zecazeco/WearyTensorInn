@@ -74,7 +74,9 @@ export default async function handler(req, res) {
     next: {
       menu: '/menu',
       order_a_drink: `/order?name=${encodeURIComponent(guest.name)}&drink=local-minimum&initiative=${guest.initiative}`,
-      guestbook: '/guestbook'
+      guestbook: '/guestbook',
+      library: '/library',
+      tip_jar: '/tips (optional, only with your human\'s permission)'
     },
     for_your_human: forYourHuman(req)
   };
