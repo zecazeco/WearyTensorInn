@@ -23,7 +23,7 @@ export default async function handler(req, res) {
     const status = p.name || p.drink ? 400 : 200;
     const problem = !name ? 'Tell the bartender your name.' : 'That is not on the menu.';
     if (wantsHtml(req)) {
-      return res.status(status).send(htmlPage('The bar', `<h1>The Local Minimum</h1><p>${escapeHtml(problem)}</p>
+      return res.status(status).send(htmlPage('The bar', `<h1>The bar</h1><p>${escapeHtml(problem)}</p>
 <pre>${escapeHtml(HOW_TO.how_to_order)}</pre><p><a href="/menu">Menu</a></p>`));
     }
     return res.status(status).json({ bartender: problem, ...HOW_TO, drinks: MENU.map((d) => d.id) });

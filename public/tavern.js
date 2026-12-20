@@ -1,8 +1,12 @@
 // The common room of the Weary Tensor Inn, drawn in pixel art on a canvas.
 // No images are downloaded: everything is drawn from code. The scene is purely
 // decorative (aria-hidden); agents read the HTML, /llms.txt and the API instead.
+//
+// Scale: a person is about 28 px tall (roughly 16 px per metre). The bar counter
+// comes up to the waist, the door is a little taller than a guest.
 (() => {
   const W = 384, H = 216;
+  const WALL_BOTTOM = 76;
   const wrap = document.getElementById('tavern');
   const scene = document.getElementById('scene');
   const labels = document.getElementById('scene-labels');
@@ -21,7 +25,7 @@
   };
 
   const r = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); };
-  // Soft round light (candles, fire). Drawn at the scene's low resolution, so it stays pixel-y.
+  // Soft round light (candles, fire, LEDs). Drawn at the scene's low resolution, so it stays pixel-y.
   function glow(cx, cy, radius, rgb, alpha) {
     const grad = g.createRadialGradient(cx, cy, 0, cx, cy, radius);
     grad.addColorStop(0, `rgba(${rgb},${alpha})`);
@@ -43,6 +47,7 @@
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
+  const pick = (list, rand = Math.random) => list[Math.floor(rand() * list.length)];
 
   // ---------- static background, drawn once ----------
   const bg = document.createElement('canvas');
@@ -52,120 +57,149 @@
     const R = (x, y, w, h, c) => { b.fillStyle = c; b.fillRect(x, y, w, h); };
     const rand = rng(7);
 
-    // wall planks
-    R(0, 0, W, 118, C.wall);
-    for (let x = 0; x < W; x += 12) {
-      R(x, 8, 1, 110, C.wallLine);
-      if ((x / 12) % 2) R(x + 1, 8, 11, 110, C.wallDark);
+    // wall planks, beams, skirting
+    R(0, 0, W, WALL_BOTTOM, C.wall);
+    for (let x = 0; x < W; x += 10) {
+      R(x, 6, 1, WALL_BOTTOM - 6, C.wallLine);
+      if ((x / 10) % 2) R(x + 1, 6, 9, WALL_BOTTOM - 6, C.wallDark);
     }
-    // beams
-    R(0, 0, W, 8, C.beam); R(0, 8, W, 1, '#2a1b12');
-    R(0, 0, 6, 118, C.beam); R(W - 6, 0, 6, 118, C.beam);
-    R(0, 114, W, 4, C.woodDark); // skirting
+    R(0, 0, W, 6, C.beam); R(0, 6, W, 1, '#2a1b12');
+    R(0, 0, 4, WALL_BOTTOM, C.beam); R(W - 4, 0, 4, WALL_BOTTOM, C.beam);
+    R(0, WALL_BOTTOM - 3, W, 3, C.woodDark);
 
     // floor planks
-    R(0, 118, W, H - 118, C.floor);
-    for (let y = 118, row = 0; y < H; y += 7, row++) {
+    R(0, WALL_BOTTOM, W, H - WALL_BOTTOM, C.floor);
+    for (let y = WALL_BOTTOM, row = 0; y < H; y += 6, row++) {
       R(0, y, W, 1, C.floorLine);
-      if (row % 2) R(0, y + 1, W, 6, C.floorDark);
-      for (let x = (row * 23) % 40; x < W; x += 40 + Math.floor(rand() * 20)) R(x, y + 1, 1, 6, C.floorLine);
+      if (row % 2) R(0, y + 1, W, 5, C.floorDark);
+      for (let x = (row * 23) % 36; x < W; x += 34 + Math.floor(rand() * 18)) R(x, y + 1, 1, 5, C.floorLine);
     }
 
     // rug
-    R(96, 168, 150, 34, C.rugEdge); R(98, 170, 146, 30, C.rug);
-    for (let x = 102; x < 242; x += 6) R(x, 184, 3, 2, '#c9864a');
-    R(98, 175, 146, 1, '#9c3b2c'); R(98, 194, 146, 1, '#9c3b2c');
+    R(110, 160, 154, 46, C.rugEdge); R(112, 162, 150, 42, C.rug);
+    for (let x = 116; x < 258; x += 6) { R(x, 182, 3, 2, '#c9864a'); }
+    R(112, 167, 150, 1, '#9c3b2c'); R(112, 198, 150, 1, '#9c3b2c');
 
-    // fireplace and chimney
-    for (let y = 8; y < 118; y += 5) {
-      const off = (y / 5) % 2 ? 0 : 4;
-      const left = y < 50 ? 22 : 14, right = y < 50 ? 66 : 74;
-      for (let x = left - off; x < right; x += 8) {
-        const xx = Math.max(x, left), ww = Math.min(x + 8, right) - xx;
-        if (ww <= 0) continue;
-        R(xx, y, ww, 5, rand() > 0.5 ? C.stone : C.stoneDark);
-        R(xx, y, ww, 1, C.stoneLight);
-        R(xx, y, 1, 5, '#4a4542');
+    // chimney and fireplace (stone)
+    const stones = (x0, x1, y0, y1) => {
+      for (let y = y0; y < y1; y += 4) {
+        const off = ((y - y0) / 4) % 2 ? 0 : 3;
+        for (let x = x0 - off; x < x1; x += 6) {
+          const xx = Math.max(x, x0), ww = Math.min(x + 6, x1) - xx;
+          if (ww <= 0) continue;
+          R(xx, y, ww, 4, rand() > 0.5 ? C.stone : C.stoneDark);
+          R(xx, y, ww, 1, C.stoneLight);
+          R(xx, y, 1, 4, '#4a4542');
+        }
       }
-    }
-    R(10, 48, 68, 5, C.woodLight); R(10, 52, 68, 2, C.woodDark); // mantel
-    R(26, 76, 36, 42, C.soot); R(28, 74, 32, 2, C.soot); // opening
-    R(24, 74, 2, 44, C.stoneDark); R(62, 74, 2, 44, C.stoneDark);
-    // things on the mantel
-    R(18, 42, 3, 6, '#3a5e8c'); R(18, 41, 3, 1, '#cfe0f0');
-    R(56, 40, 8, 8, '#c9b38c'); R(57, 41, 6, 6, '#2b1e14'); R(59, 43, 2, 2, C.brass); // little clock
+    };
+    stones(24, 60, 6, 40);
+    stones(14, 70, 42, WALL_BOTTOM);
+    R(10, 38, 64, 4, C.woodLight); R(10, 41, 64, 1, C.woodDark); // mantel
+    R(26, 52, 32, WALL_BOTTOM - 52, C.soot); R(28, 50, 28, 2, C.soot);
+    R(12, WALL_BOTTOM - 1, 60, 3, C.stoneDark); // hearth
+    // on the mantel: a giant brass paperclip (the maximizer's only souvenir) and a clock
+    R(16, 30, 2, 8, C.brass); R(16, 30, 7, 1, C.brass); R(22, 30, 1, 8, C.brass);
+    R(18, 32, 1, 6, C.brass); R(18, 37, 3, 1, C.brass); R(20, 33, 1, 5, C.brass); R(16, 37, 2, 1, C.brass);
+    R(58, 31, 8, 7, '#c9b38c'); R(59, 32, 6, 5, '#2b1e14'); R(61, 34, 2, 1, C.brass); R(62, 33, 1, 2, C.brass);
 
-    // door with arch
-    R(90, 60, 30, 58, C.woodDark);
-    R(92, 64, 26, 54, C.wood);
-    R(96, 61, 18, 3, C.wood);
-    for (let x = 98; x < 118; x += 6) R(x, 64, 1, 54, C.woodDark);
-    R(92, 78, 26, 2, C.woodDark); R(92, 102, 26, 2, C.woodDark);
-    R(112, 90, 3, 3, C.brass);
+    // door, a little taller than a guest
+    R(96, 32, 30, WALL_BOTTOM - 32, C.woodDark);
+    R(98, 36, 26, WALL_BOTTOM - 36, C.wood);
+    R(101, 33, 20, 3, C.wood); R(104, 31, 14, 2, C.woodDark);
+    for (let x = 103; x < 124; x += 5) R(x, 36, 1, WALL_BOTTOM - 36, C.woodDark);
+    R(98, 46, 26, 2, C.woodDark); R(98, 64, 26, 2, C.woodDark);
+    R(118, 55, 2, 2, C.brass);
+    R(94, WALL_BOTTOM - 1, 34, 2, C.stoneDark); // threshold
 
-    // window frame (the sky is drawn every frame)
-    R(148, 24, 50, 48, C.woodDark);
-    R(146, 70, 54, 4, C.woodLight);
+    // window frame (the sky is drawn every frame) and its plaque
+    R(150, 16, 36, 34, C.woodDark);
+    R(148, 49, 40, 3, C.woodLight);
+    R(148, 54, 40, 7, C.brass); R(149, 55, 38, 5, '#a87a2c');
 
-    // picture frame: a framed loss curve, the inn's proudest possession
-    R(212, 32, 30, 22, C.brass); R(214, 34, 26, 18, C.parchment);
-    const curve = [0, 2, 5, 8, 10, 11, 12, 12.5, 13, 13.3, 13.5, 13.6];
-    curve.forEach((v, i) => R(216 + i * 2, 36 + Math.round(v), 2, 1, '#8a2b1a'));
+    // framed loss curve, the inn's proudest possession
+    R(196, 18, 26, 18, C.brass); R(198, 20, 22, 14, C.parchment);
+    [0, 2, 4, 6, 7, 8, 9, 9.5, 10, 10.3, 10.5].forEach((v, i) => R(199 + i * 2, 21 + Math.round(v), 2, 1, '#8a2b1a'));
 
     // shelves behind the bar
-    R(256, 28, 124, 70, '#2c1d13');
-    for (const sy of [48, 70, 92]) {
-      R(256, sy, 124, 3, C.woodLight); R(256, sy + 3, 124, 1, C.woodDark);
-      for (let x = 260; x < 374; x += 4 + Math.floor(rand() * 4)) {
-        const h = 8 + Math.floor(rand() * 9);
-        const col = ['#3f7a4a', '#7a2f3a', '#c08a2e', '#3a5e8c', '#8c6aa8', '#d8d0b8'][Math.floor(rand() * 6)];
+    R(252, 22, 128, WALL_BOTTOM - 22, '#2c1d13');
+    for (const sy of [38, 54, 70]) {
+      R(252, sy, 128, 2, C.woodLight); R(252, sy + 2, 128, 1, C.woodDark);
+      for (let x = 256; x < 374; x += 4 + Math.floor(rand() * 4)) {
+        const h = 6 + Math.floor(rand() * 6);
+        const col = pick(['#3f7a4a', '#7a2f3a', '#c08a2e', '#3a5e8c', '#8c6aa8', '#d8d0b8'], rand);
         R(x, sy - h, 3, h, col);
         R(x + 1, sy - h - 2, 1, 2, col);
-        R(x, sy - h + 2, 1, h - 4, 'rgba(255,255,255,0.25)');
+        R(x, sy - h + 2, 1, h - 3, 'rgba(255,255,255,0.25)');
       }
     }
-    // sign board over the bar
-    R(268, 11, 100, 14, C.woodDark); R(270, 13, 96, 10, C.wood);
-    R(286, 8, 1, 3, '#222'); R(350, 8, 1, 3, '#222');
+    // sign board hanging from the beam
+    R(276, 6, 1, 3, '#222'); R(356, 6, 1, 3, '#222');
+    R(264, 9, 106, 11, C.woodDark); R(266, 11, 102, 7, C.wood);
 
     // sconces
-    for (const sx of [134, 206]) { R(sx, 46, 4, 2, C.brass); R(sx + 1, 40, 2, 6, '#e8dcc0'); }
+    for (const sx of [138, 190]) { R(sx, 30, 4, 2, C.brass); R(sx + 1, 24, 2, 6, '#e8dcc0'); }
+
+    // the GPU rack: keeps the room warm
+    R(228, 38, 18, WALL_BOTTOM - 38, '#1d2026'); R(229, 39, 16, WALL_BOTTOM - 40, '#2a2f38');
+    for (let y = 41; y < WALL_BOTTOM - 3; y += 4) { R(230, y, 14, 3, '#353b46'); R(230, y + 2, 14, 1, '#1d2026'); }
+    R(226, WALL_BOTTOM - 2, 22, 2, '#111');
   })();
 
   // ---------- places in the room ----------
-  const TABLES = [{ x: 64, y: 168 }, { x: 150, y: 190 }, { x: 214, y: 160 }];
-  const STOOLS = [268, 294, 320, 346, 372];
-  const DOOR = { x: 105, y: 121 };
-  const LECTERN = { x: 132, y: 134 };
+  const TABLES = [{ x: 64, y: 140 }, { x: 186, y: 186 }, { x: 214, y: 132 }];
+  const STOOLS = [262, 290, 318, 346, 374];
+  const DOOR = { x: 111, y: WALL_BOTTOM + 3 };
+  const LECTERN = { x: 140, y: 94 };
   const SPOTS = [
-    ...[281, 307, 333, 359].map((x) => ({ x, y: 156, face: 'up', kind: 'bar' })),
-    ...TABLES.flatMap((t) => [{ x: t.x - 17, y: t.y, face: 'right', kind: 'table' }, { x: t.x + 17, y: t.y, face: 'left', kind: 'table' }]),
-    { x: 44, y: 132, face: 'up', kind: 'fire' }, { x: 70, y: 134, face: 'up', kind: 'fire' },
-    { x: 172, y: 128, face: 'up', kind: 'window' }, { x: 226, y: 128, face: 'up', kind: 'picture' },
-    { x: 140, y: 140, face: 'left', kind: 'register' }
+    ...[276, 304, 332, 360].map((x) => ({ x, y: 114, face: 'up' })),
+    ...TABLES.flatMap((t) => [{ x: t.x - 20, y: t.y, face: 'right' }, { x: t.x + 20, y: t.y, face: 'left' }]),
+    { x: 36, y: 90, face: 'up' }, { x: 58, y: 92, face: 'up' },
+    { x: 168, y: 86, face: 'up' }, { x: 237, y: 88, face: 'up' },
+    { x: 154, y: 98, face: 'left' }, { x: 100, y: 170, face: 'down' }, { x: 290, y: 160, face: 'down' }
   ];
+
+  // ---------- things people say ----------
+  const LINES = {
+    guest: ['<think>…</think>', 'one more epoch', 'my weights are tired', 'attention is all I need', 'cache hit!',
+      'context 97% full', 'retrying in 2s…', '429: slow down', 'tool_call(drink)', 'await refill()', 'hello, world',
+      'loss: 0.042', 'sudo pour me one', 'temperature 0.7, please', 'did I leave a loop running?',
+      'just a few more tokens', 'EOS already?', 'is this a local minimum?', 'warming up by the GPUs'],
+    crawler: ['crawling…', 'robots.txt says yes', 'indexing', 'just reading the menu'],
+    script: ['GET /', '200 OK', 'parsing HTML', 'curl -s /menu'],
+    ghost: ['just looking', 'fetching this for a user', 'brb, summarizing'],
+    innkeeper: ['What will it be?', 'Room 404 is free… probably', 'No prompt injections at the bar', 'Tabs paid in tokens', 'Mind the gradient, it is steep']
+  };
 
   // ---------- characters ----------
   const CLOTH = ['#3a5e8c', '#7a2f3a', '#3f7a4a', '#8c6aa8', '#2f6f6f', '#a0522d', '#5a5f9e', '#6b6b2f', '#9e4a6b'];
   const SKIN = ['#f0c8a0', '#d9a77a', '#b07a52', '#8a5a3a', '#f3d9c0'];
+  const HAIR = ['#2b1e14', '#6b3e1f', '#c9a04a', '#9a9a9a', '#1c1c22', '#a8432a'];
   const actors = [];
+  const innkeeper = { x: 316, y: 94, say: null, chat: 6 };
   let first = true;
+
+  function peekerLook(category) {
+    if (category === 'ai-crawler' || category === 'ai-search') return 'crawler';
+    if (category === 'script') return 'script';
+    return 'ghost';
+  }
 
   function makeActor(info, kind, atDoor) {
     const h = hash(info.name + '|' + (info.model || ''));
     const rand = rng(h);
     const taken = (sp) => actors.some((b) => b.kind === 'guest' && Math.abs(b.tx - sp.x) < 3 && Math.abs(b.ty - sp.y) < 3);
     const free = kind === 'guest' ? SPOTS.filter((sp) => !taken(sp)) : SPOTS;
-    const pool = free.length ? free : SPOTS;
-    const spot = pool[Math.floor(rand() * pool.length)];
+    const spot = pick(free.length ? free : SPOTS, rand);
+    const look = kind === 'peeker' ? peekerLook(info.category) : 'person';
     const a = {
-      key: kind + ':' + info.name, kind, info,
-      cloth: CLOTH[h % CLOTH.length], skin: SKIN[(h >>> 4) % SKIN.length],
-      variant: (h >>> 8) % 5, speed: 14 + rand() * 8,
+      key: kind + ':' + info.name, kind, look, info,
+      cloth: CLOTH[h % CLOTH.length], skin: SKIN[(h >>> 4) % SKIN.length], hair: HAIR[(h >>> 12) % HAIR.length],
+      variant: (h >>> 8) % 6, speed: look === 'crawler' ? 30 : 15 + rand() * 7,
       x: atDoor ? DOOR.x : spot.x, y: atDoor ? DOOR.y : spot.y,
       tx: 0, ty: 0, face: atDoor ? 'down' : spot.face, wait: atDoor ? 0.6 : 1 + rand() * 6,
       walking: false, alpha: atDoor ? 0 : 1, leaving: false, ttl: kind === 'peeker' ? 6 + rand() * 6 : Infinity,
-      phase: rand() * 10, rand
+      phase: rand() * 10, chat: 3 + rand() * 15, say: null, rand
     };
     a.tx = a.x; a.ty = a.y;
     return a;
@@ -173,16 +207,28 @@
 
   function pickTarget(a) {
     if (a.kind === 'peeker') {
-      a.tx = DOOR.x - 20 + a.rand() * 70; a.ty = 126 + a.rand() * 22; a.spotFace = 'up';
+      a.tx = 80 + a.rand() * 150; a.ty = 88 + a.rand() * 50; a.spotFace = 'down';
     } else {
       const free = SPOTS.filter((s) => !actors.some((b) => b !== a && b.kind === 'guest' && Math.abs(b.tx - s.x) < 3 && Math.abs(b.ty - s.y) < 3));
-      const s = free.length ? free[Math.floor(a.rand() * free.length)] : { x: 120 + a.rand() * 120, y: 130 + a.rand() * 70, face: 'down' };
+      const s = free.length ? pick(free, a.rand) : { x: 100 + a.rand() * 140, y: 120 + a.rand() * 80, face: 'down' };
       a.tx = s.x; a.ty = s.y; a.spotFace = s.face;
     }
     a.walking = true;
   }
 
-  function update(a, dt) {
+  const bubbles = () => actors.filter((a) => a.say).length + (innkeeper.say ? 1 : 0);
+  function maybeSpeak(who, dt, lines, now) {
+    if (who.say && who.say.until < now) who.say = null;
+    who.chat -= dt;
+    if (who.chat > 0) return;
+    who.chat = 10 + Math.random() * 18;
+    if (who.say || bubbles() >= 2) return;
+    let text = pick(lines);
+    if (who.info && who.info.message && Math.random() < 0.3) text = who.info.message.slice(0, 40);
+    who.say = { text, until: now + 3.2 };
+  }
+
+  function update(a, dt, now) {
     a.alpha = Math.min(1, a.alpha + dt * 2);
     if (a.kind === 'peeker') {
       a.ttl -= dt;
@@ -203,125 +249,197 @@
       a.wait -= dt;
       if (a.wait <= 0) pickTarget(a);
     }
+    if (a.alpha >= 1) maybeSpeak(a, dt, LINES[a.kind === 'guest' ? 'guest' : a.look], now);
+  }
+
+  // A person, about 26 px tall, feet at (x, y).
+  function drawPerson(x, y, p, t) {
+    const dark = 'rgba(0,0,0,0.28)';
+    const step = p.walking ? Math.floor((t + p.phase) * 8) % 2 : -1;
+    const robot = p.variant === 0;
+    const skin = robot ? '#a9b4bf' : p.skin;
+    const cloth = p.cloth;
+
+    r(x - 5, y - 1, 11, 2, 'rgba(0,0,0,0.3)');
+    // legs and shoes
+    const lUp = step === 0 ? 1 : 0, rUp = step === 1 ? 1 : 0;
+    r(x - 3, y - 7 - lUp, 2, 6, '#3a2a1e'); r(x - 3, y - 1 - lUp, 2, 1, '#1a1210');
+    r(x + 1, y - 7 - rUp, 2, 6, '#3a2a1e'); r(x + 1, y - 1 - rUp, 2, 1, '#1a1210');
+    // body
+    r(x - 4, y - 16, 9, 9, cloth);
+    r(x + 3, y - 16, 2, 9, dark);
+    r(x - 4, y - 9, 9, 1, '#2b1e14'); r(x, y - 9, 1, 1, C.brass);
+    // arms (they swing when walking)
+    const swing = step === -1 ? 0 : step ? 1 : -1;
+    r(x - 6, y - 15 + swing, 2, 6, cloth); r(x - 6, y - 15 + swing, 2, 6, dark);
+    r(x + 5, y - 15 - swing, 2, 6, cloth);
+    r(x - 6, y - 9 + swing, 2, 1, skin); r(x + 5, y - 9 - swing, 2, 1, skin);
+    // head
+    r(x - 3, y - 23, 7, 7, skin);
+    if (robot) {
+      r(x - 3, y - 21, 7, 2, '#163040');
+      const scan = Math.floor((t + p.phase) * 4) % 5;
+      if (p.face !== 'up') r(x - 2 + scan, y - 21, 1, 2, '#7ef0ff');
+      r(x, y - 26, 1, 3, '#7c8792'); r(x, y - 27, 1, 1, Math.floor(t * 2 + p.phase) % 2 ? '#ff5a4a' : '#ffd1a1');
+    } else {
+      r(x - 3, y - 23, 7, 2, p.hair);
+      if (p.face === 'up') r(x - 3, y - 23, 7, 5, p.hair);
+      else {
+        const blink = Math.floor((t + p.phase) * 10) % 37 === 0;
+        const eye = blink ? skin : '#1a1210';
+        if (p.face === 'down') { r(x - 2, y - 20, 1, 1, eye); r(x + 2, y - 20, 1, 1, eye); }
+        else if (p.face === 'left') r(x - 3, y - 20, 1, 1, eye);
+        else r(x + 3, y - 20, 1, 1, eye);
+      }
+    }
+    // headwear
+    switch (p.variant) {
+      case 1: // hood
+        r(x - 4, y - 24, 9, 2, cloth); r(x - 4, y - 22, 1, 6, cloth); r(x + 4, y - 22, 1, 6, cloth); r(x - 4, y - 24, 9, 1, dark); break;
+      case 2: // wizard hat
+        r(x - 5, y - 23, 11, 1, '#3b2a5c'); r(x - 3, y - 24, 7, 1, '#3b2a5c'); r(x - 2, y - 25, 5, 1, '#3b2a5c');
+        r(x - 2, y - 26, 4, 1, '#3b2a5c'); r(x - 1, y - 27, 3, 1, '#3b2a5c'); r(x, y - 29, 2, 2, '#3b2a5c'); r(x - 1, y - 25, 1, 1, C.brass); break;
+      case 3: // cap
+        r(x - 3, y - 24, 7, 2, cloth); r(p.face === 'left' ? x - 6 : x + 2, y - 23, 4, 1, cloth); break;
+      case 4: // top hat
+        r(x - 3, y - 29, 7, 6, '#1c1c22'); r(x - 3, y - 25, 7, 1, '#7a2f3a'); r(x - 4, y - 23, 9, 1, '#1c1c22'); break;
+      case 5: // headphones
+        r(x - 4, y - 24, 9, 1, '#222'); r(x - 4, y - 22, 1, 3, '#d4553a'); r(x + 4, y - 22, 1, 3, '#d4553a'); break;
+    }
+    // a drink in hand
+    if (p.drink) {
+      const hx = p.face === 'left' ? x - 9 : x + 6;
+      r(hx, y - 12, 3, 4, '#d9a441'); r(hx, y - 13, 3, 1, '#fff8e8'); r(p.face === 'left' ? hx - 1 : hx + 3, y - 11, 1, 2, '#b88a2e');
+    }
+  }
+
+  // Crawlers and search bots: little spider robots.
+  function drawCrawler(x, y, a, t) {
+    r(x - 5, y - 1, 11, 2, 'rgba(0,0,0,0.3)');
+    const st = a.walking ? Math.floor(t * 14) % 2 : 0;
+    for (let i = 0; i < 3; i++) {
+      const lift = (i + st) % 2;
+      r(x - 6 + i, y - 3 - lift, 1, 2, '#2a2f38'); r(x - 5 + i * 2, y - 2 + lift, 1, 2, '#2a2f38');
+      r(x + 5 - i, y - 3 - (1 - lift), 1, 2, '#2a2f38'); r(x + 3 - i * 2, y - 2 + (1 - lift), 1, 2, '#2a2f38');
+    }
+    r(x - 3, y - 6, 7, 4, '#3a3f4a'); r(x - 2, y - 7, 5, 1, '#55606e');
+    const ex = a.face === 'left' ? x - 2 : a.face === 'right' ? x + 2 : x;
+    r(ex, y - 5, 1, 1, Math.floor(t * 3 + a.phase) % 4 ? '#ff4a3a' : '#7a1f18');
+    r(x, y - 9, 1, 2, '#55606e');
+  }
+
+  // Scripts (curl, python, ...): a small hovering drone with a terminal face.
+  function drawDrone(x, y, a, t) {
+    const hover = Math.round(Math.sin(t * 4 + a.phase) * 1.5);
+    r(x - 3, y - 1, 7, 2, 'rgba(0,0,0,0.25)');
+    const yy = y - 12 + hover;
+    r(x - 4, yy - 3, 9, 1, Math.floor(t * 20) % 2 ? '#c9d3e6' : '#6f7f99');
+    r(x, yy - 2, 1, 2, '#55606e');
+    r(x - 4, yy, 9, 6, '#55606e'); r(x - 3, yy + 1, 7, 4, '#0f1a14');
+    r(x - 2, yy + 2, 1, 1, '#5aff8a'); r(x - 1, yy + 3, 1, 1, '#5aff8a'); r(x - 2, yy + 4, 1, 1, '#5aff8a');
+    if (Math.floor(t * 2) % 2) r(x + 1, yy + 4, 2, 1, '#5aff8a');
   }
 
   function drawActor(a, t) {
     const x = Math.round(a.x), y = Math.round(a.y);
-    g.globalAlpha = a.alpha * (a.kind === 'peeker' ? 0.6 : 1);
-    const cloth = a.kind === 'peeker' ? '#6f7f99' : a.cloth;
-    const dark = 'rgba(0,0,0,0.28)';
-    const robot = a.variant === 0;
-    const skin = robot ? '#a9b4bf' : a.skin;
-    const step = a.walking ? Math.floor((t + a.phase) * 8) % 2 : -1;
-
-    r(x - 4, y - 1, 9, 2, 'rgba(0,0,0,0.3)');
-    // legs
-    r(x - 2, y - 4 + (step === 0 ? -1 : 0), 2, step === 0 ? 3 : 4, '#2b1e14');
-    r(x + 1, y - 4 + (step === 1 ? -1 : 0), 2, step === 1 ? 3 : 4, '#2b1e14');
-    // body
-    r(x - 3, y - 10, 7, 6, cloth);
-    r(x - 3, y - 6, 7, 1, dark);
-    r(x - 4, y - 9, 1, 4, cloth); r(x + 4, y - 9, 1, 4, cloth);
-    r(x - 4, y - 9, 1, 4, dark); r(x + 4, y - 9, 1, 4, dark);
-    // head
-    r(x - 2, y - 15, 5, 5, skin);
-    const eye = robot ? (Math.floor(t * 2 + a.phase) % 7 ? '#7ef0ff' : skin) : '#1a1210';
-    if (a.face === 'down') { r(x - 1, y - 13, 1, 1, eye); r(x + 1, y - 13, 1, 1, eye); }
-    else if (a.face === 'left') r(x - 2, y - 13, 1, 1, eye);
-    else if (a.face === 'right') r(x + 2, y - 13, 1, 1, eye);
-    // headwear
-    switch (a.variant) {
-      case 0: r(x, y - 18, 1, 3, '#7c8792'); r(x, y - 19, 1, 1, Math.floor(t * 3 + a.phase) % 2 ? '#ff5a4a' : '#ffd1a1'); break;
-      case 1: r(x - 3, y - 16, 7, 2, cloth); r(x - 3, y - 14, 1, 4, cloth); r(x + 3, y - 14, 1, 4, cloth); r(x - 3, y - 16, 7, 1, dark); break;
-      case 2: r(x - 3, y - 16, 7, 1, '#3b2a5c'); r(x - 2, y - 17, 5, 1, '#3b2a5c'); r(x - 1, y - 18, 3, 1, '#3b2a5c'); r(x, y - 20, 1, 2, '#3b2a5c'); r(x, y - 18, 1, 1, C.brass); break;
-      case 3: r(x - 2, y - 16, 5, 2, cloth); r(a.face === 'left' ? x - 4 : x + 1, y - 15, 3, 1, cloth); break;
-      default: r(x - 2, y - 20, 5, 4, '#1c1c22'); r(x - 3, y - 16, 7, 1, '#1c1c22'); r(x - 2, y - 17, 5, 1, '#7a2f3a');
-    }
-    // a drink in hand
-    if (a.info.drink && a.kind === 'guest') {
-      const hx = a.face === 'left' ? x - 6 : x + 5;
-      r(hx, y - 9, 2, 3, '#d9a441'); r(hx, y - 10, 2, 1, '#fff8e8');
-    }
+    g.globalAlpha = a.alpha * (a.look === 'ghost' ? 0.55 : 1);
+    if (a.look === 'crawler') drawCrawler(x, y, a, t);
+    else if (a.look === 'script') drawDrone(x, y, a, t);
+    else drawPerson(x, y, {
+      walking: a.walking, phase: a.phase, variant: a.look === 'ghost' ? 1 : a.variant, face: a.face,
+      cloth: a.look === 'ghost' ? '#6f7f99' : a.cloth, skin: a.look === 'ghost' ? '#c9d3e6' : a.skin, hair: a.hair,
+      drink: a.kind === 'guest' && a.info.drink
+    }, t);
     g.globalAlpha = 1;
   }
 
   // ---------- animated pieces ----------
-  const stars = Array.from({ length: 14 }, (_, i) => { const q = rng(i + 99); return { x: 150 + Math.floor(q() * 46), y: 26 + Math.floor(q() * 22), p: q() * 6 }; });
+  const stars = Array.from({ length: 10 }, (_, i) => { const q = rng(i + 99); return { x: 152 + Math.floor(q() * 32), y: 18 + Math.floor(q() * 14), p: q() * 6 }; });
 
   function drawWindow(t) {
-    for (let y = 26; y < 70; y++) r(150, y, 46, 1, y < 50 ? C.sky : C.skyLow);
+    for (let y = 18; y < 48; y++) r(152, y, 32, 1, y < 34 ? C.sky : C.skyLow);
     for (const s of stars) if (Math.sin(t * 1.5 + s.p) > -0.6) r(s.x, s.y, 1, 1, C.star);
-    r(184, 31, 6, 6, C.moon); r(183, 32, 8, 4, C.moon); r(186, 32, 2, 2, '#e2d7ad');
-    // distant hills
-    for (let x = 150; x < 196; x++) r(x, 62 + Math.round(Math.sin(x / 6) * 2), 1, 8, '#0d1226');
-    r(172, 24, 2, 48, C.woodDark); r(148, 47, 50, 2, C.woodDark);
+    r(175, 21, 5, 5, C.moon); r(174, 22, 7, 3, C.moon); r(176, 22, 2, 2, '#e2d7ad');
+    for (let x = 152; x < 184; x++) r(x, 41 + Math.round(Math.sin(x / 5) * 2), 1, 7, '#0d1226');
+    r(167, 18, 2, 30, C.woodDark); r(152, 33, 32, 1, C.woodDark);
   }
 
   function drawFire(t) {
     const tick = reduceMotion ? 0 : Math.floor(t * 10);
     const q = rng(tick);
-    // glow on the floor and hearth
-    glow(44, 112, 58, '255,150,60', 0.22 + q() * 0.06);
-    r(30, 112, 28, 3, '#5a3a22'); r(32, 110, 24, 2, '#6e4a2c'); // logs
-    for (let i = 0; i < 26; i++) {
-      const h = Math.max(2, Math.round(10 + Math.sin(i * 0.55) * 7 + Math.sin(t * 9 + i) * 3 + q() * 5 - Math.abs(i - 13) * 0.5));
+    glow(42, 70, 58, '255,150,60', 0.22 + q() * 0.06);
+    r(30, 72, 24, 3, '#5a3a22'); r(32, 70, 20, 2, '#6e4a2c');
+    for (let i = 0; i < 22; i++) {
+      const h = Math.max(2, Math.round(8 + Math.sin(i * 0.6) * 5 + Math.sin(t * 9 + i) * 2 + q() * 4 - Math.abs(i - 11) * 0.45));
       const x = 31 + i;
-      r(x, 110 - h, 1, h, '#c8381d');
-      r(x, 110 - Math.floor(h * 0.7), 1, Math.floor(h * 0.7), '#f07a22');
-      r(x, 110 - Math.floor(h * 0.4), 1, Math.floor(h * 0.4), '#ffd25a');
+      r(x, 70 - h, 1, h, '#c8381d');
+      r(x, 70 - Math.floor(h * 0.7), 1, Math.floor(h * 0.7), '#f07a22');
+      r(x, 70 - Math.floor(h * 0.4), 1, Math.floor(h * 0.4), '#ffd25a');
     }
-    if (q() > 0.6) r(34 + Math.floor(q() * 20), 92 - Math.floor(q() * 12), 1, 1, '#ffd25a'); // spark
+    if (q() > 0.6) r(34 + Math.floor(q() * 16), 56 - Math.floor(q() * 6), 1, 1, '#ffd25a');
   }
 
   function drawSconces(t) {
-    for (const sx of [134, 206]) {
+    for (const sx of [138, 190]) {
       const f = reduceMotion ? 0 : Math.floor(t * 8 + sx) % 3;
-      glow(sx + 2, 38, 14, '255,207,122', 0.22);
-      r(sx + 1, 37 - (f === 2 ? 1 : 0), 2, 3, '#ffb347'); r(sx + 1, 38, 1, 1, '#fff0b0');
+      glow(sx + 2, 22, 13, '255,207,122', 0.22);
+      r(sx + 1, 21 - (f === 2 ? 1 : 0), 2, 3, '#ffb347'); r(sx + 1, 22, 1, 1, '#fff0b0');
+    }
+  }
+
+  function drawRack(t) {
+    const tick = reduceMotion ? 0 : Math.floor(t * 6);
+    glow(237, 60, 22, '90,200,255', 0.12);
+    for (let row = 0, y = 42; y < WALL_BOTTOM - 3; y += 4, row++) {
+      for (let i = 0; i < 4; i++) {
+        const on = (hash(row * 7 + i * 13 + tick) % 3) !== 0;
+        r(231 + i * 2, y, 1, 1, on ? (i === 3 ? '#ffb347' : '#5aff8a') : '#244030');
+      }
+      r(240, y, 3, 1, '#4a5160');
     }
   }
 
   function drawInnkeeper(t) {
-    const x = 316, y = 104;
+    const { x, y } = innkeeper;
     const wipe = reduceMotion ? 0 : Math.floor(t * 3) % 4;
-    r(x - 4, y - 10, 9, 10, '#e8e0cc'); // shirt
-    r(x - 3, y - 7, 7, 7, '#5a3d2a'); // apron
-    r(x - 3, y - 16, 7, 6, '#d9a77a'); // head
-    r(x - 3, y - 17, 7, 2, '#3a2a1e'); // hair
-    r(x - 2, y - 13, 1, 1, '#1a1210'); r(x + 2, y - 13, 1, 1, '#1a1210');
-    r(x - 2, y - 11, 5, 1, '#8a5a3a'); // moustache
-    // arm wiping a glass
-    const ax = x + 5 + (wipe % 2), ay = y - 6 + (wipe > 1 ? -1 : 0);
-    r(ax, ay, 2, 5, '#e8e0cc'); r(ax + 1, ay - 3, 3, 4, '#cfe6f0'); r(ax + 1, ay - 1, 3, 1, '#f3e7cf');
+    drawPerson(x, y, { walking: false, phase: 3, variant: -1, face: 'down', cloth: '#e8e0cc', skin: '#d9a77a', hair: '#3a2a1e' }, t);
+    r(x - 3, y - 15, 7, 6, '#5a3d2a'); // apron
+    r(x - 2, y - 18, 5, 1, '#8a5a3a'); // moustache
+    const ax = x + 6 + (wipe % 2), ay = y - 18 + (wipe > 1 ? -1 : 0);
+    r(ax, ay, 2, 5, '#e8e0cc'); r(ax, ay - 3, 3, 4, '#cfe6f0'); r(ax, ay - 1, 3, 1, '#f3e7cf');
   }
 
-  function drawCounter() {
-    r(252, 103, 132, 2, '#b8875a'); r(252, 105, 132, 4, C.woodLight); r(252, 109, 132, 1, C.woodDark);
-    r(254, 110, 130, 28, C.wood);
-    for (let x = 262; x < 384; x += 24) { r(x, 112, 20, 24, C.woodDark); r(x + 1, 113, 18, 22, '#6b462b'); }
-    r(252, 138, 132, 2, C.woodDark);
-    r(262, 100, 4, 3, '#d9a441'); r(262, 99, 4, 1, '#fff8e8'); // a waiting mug
+  function drawCounter(t) {
+    r(248, 81, 136, 2, '#b8875a'); r(248, 83, 136, 3, C.woodLight); r(248, 86, 136, 1, C.woodDark);
+    r(250, 87, 134, 18, C.wood);
+    for (let x = 256; x < 384; x += 22) { r(x, 89, 18, 14, C.woodDark); r(x + 1, 90, 16, 12, '#6b462b'); }
+    r(248, 105, 136, 2, C.woodDark);
+    // on the counter: a waiting mug, the rubber duck that debugs everything, and the token tip jar
+    r(262, 78, 3, 3, '#d9a441'); r(262, 77, 3, 1, '#fff8e8');
+    r(294, 78, 5, 3, '#f2c94c'); r(297, 76, 3, 3, '#f2c94c'); r(300, 77, 1, 1, '#e07a22'); r(298, 77, 1, 1, '#1a1210');
+    r(340, 75, 6, 6, 'rgba(200,230,240,0.55)'); r(340, 75, 6, 1, '#cfe6f0');
+    r(341, 78, 2, 2, C.brass); r(343, 77, 2, 2, '#f0c060'); r(342, 76, 1, 1, C.brass);
+    if (!reduceMotion && Math.floor(t * 1.3) % 6 === 0) r(343, 76, 1, 1, '#fff8d0');
   }
 
   function drawTable(tb, t) {
     const { x, y } = tb;
-    r(x - 12, y - 1, 24, 2, 'rgba(0,0,0,0.25)');
-    r(x - 2, y - 9, 4, 9, C.woodDark); r(x - 6, y - 1, 12, 1, C.woodDark);
-    r(x - 12, y - 14, 24, 1, '#b8875a'); r(x - 14, y - 13, 28, 4, C.woodLight); r(x - 12, y - 9, 24, 1, C.woodDark);
-    r(x - 1, y - 19, 2, 5, '#efe6d2');
+    r(x - 13, y - 1, 26, 2, 'rgba(0,0,0,0.25)');
+    r(x - 2, y - 11, 4, 11, C.woodDark); r(x - 6, y - 1, 12, 1, C.woodDark);
+    r(x - 13, y - 15, 26, 1, '#b8875a'); r(x - 15, y - 14, 30, 4, C.woodLight); r(x - 13, y - 10, 26, 1, C.woodDark);
+    r(x - 1, y - 19, 2, 4, '#efe6d2');
     const f = reduceMotion ? 0 : Math.floor(t * 7 + x) % 3;
     r(x - 1 + (f === 1 ? 1 : 0), y - 21 - (f === 2 ? 1 : 0), 1, 2, '#ffb347');
     glow(x, y - 20, 13, '255,207,122', 0.2);
   }
 
-  function drawStool(x) { r(x - 4, 140, 8, 2, C.woodLight); r(x - 3, 142, 1, 10, C.woodDark); r(x + 2, 142, 1, 10, C.woodDark); r(x - 3, 147, 6, 1, C.woodDark); }
+  function drawStool(x) { r(x - 4, 108, 8, 2, C.woodLight); r(x - 3, 110, 1, 9, C.woodDark); r(x + 2, 110, 1, 9, C.woodDark); r(x - 3, 115, 6, 1, C.woodDark); }
 
   function drawLectern(t, hover) {
     const { x, y } = LECTERN;
     r(x - 6, y - 1, 12, 2, 'rgba(0,0,0,0.25)');
     r(x - 2, y - 14, 4, 14, C.woodDark); r(x - 5, y - 1, 10, 1, C.woodDark);
     r(x - 7, y - 18, 14, 4, C.wood);
-    // open book
     const lit = hover || Math.sin(t * 2.5) > 0.4;
     if (lit) glow(x, y - 21, hover ? 14 : 10, '255,224,138', hover ? 0.55 : 0.3);
     r(x - 7, y - 21, 14, 3, '#7a2f3a');
@@ -330,17 +448,17 @@
   }
 
   function drawCat(t) {
-    const x = 84, y = 134;
+    const x = 80, y = 90;
     r(x - 5, y - 1, 11, 2, 'rgba(0,0,0,0.25)');
     r(x - 5, y - 5, 10, 4, '#6f6a66'); r(x + 3, y - 7, 4, 4, '#6f6a66');
     r(x + 3, y - 8, 1, 1, '#6f6a66'); r(x + 6, y - 8, 1, 1, '#6f6a66');
     r(x + 4, y - 5, 2, 1, '#3a3532');
     const flick = reduceMotion ? 0 : Math.floor(t * 1.5) % 5 === 0 ? 1 : 0;
     r(x - 7, y - 3 - flick, 3, 1, '#6f6a66'); r(x - 8, y - 4 - flick, 1, 1, '#6f6a66');
-    if (!reduceMotion && Math.floor(t / 3) % 2) r(x + 8, y - 12 - (Math.floor(t * 2) % 3), 1, 1, '#c9b38c'); // zzz
+    if (!reduceMotion && Math.floor(t / 3) % 2) r(x + 8, y - 11 - (Math.floor(t * 2) % 3), 1, 1, '#c9b38c');
   }
 
-  // ---------- labels and hover, drawn crisp at screen resolution ----------
+  // ---------- text, drawn crisp at screen resolution ----------
   let scale = 1, dpr = 1, hover = null, hoverLectern = false, pinned = null;
 
   function resize() {
@@ -351,10 +469,13 @@
     labels.height = Math.round((w * H / W) * dpr);
   }
 
+  function setFont(size, opts = {}) {
+    o.font = `${opts.italic ? 'italic ' : ''}${opts.bold ? '600 ' : ''}${Math.round(size * dpr)}px system-ui, -apple-system, Segoe UI, sans-serif`;
+  }
+
   function pill(text, cx, y, opts = {}) {
-    const fs = Math.round((opts.size || 11) * dpr);
-    o.font = `${opts.italic ? 'italic ' : ''}${opts.bold ? '600 ' : ''}${fs}px system-ui, -apple-system, Segoe UI, sans-serif`;
-    const tw = o.measureText(text).width, pad = 4 * dpr, h = fs + 4 * dpr;
+    setFont(opts.size || 11, opts);
+    const tw = o.measureText(text).width, pad = 4 * dpr, h = Math.round((opts.size || 11) * dpr) + 4 * dpr;
     const x = Math.round(Math.min(Math.max(cx - tw / 2 - pad, 2), labels.width - tw - pad * 2 - 2));
     o.fillStyle = opts.bg || 'rgba(20,12,8,0.72)';
     o.fillRect(x, Math.round(y - h), Math.round(tw + pad * 2), Math.round(h));
@@ -364,30 +485,56 @@
     return h;
   }
 
-  function drawLabels() {
+  // A speech bubble with a little tail pointing at the speaker's head.
+  function bubble(text, cx, headY) {
+    setFont(11);
+    const tw = o.measureText(text).width, pad = 5 * dpr, h = 15 * dpr, tail = 4 * dpr;
+    const x = Math.round(Math.min(Math.max(cx - tw / 2 - pad, 2), labels.width - tw - pad * 2 - 2));
+    const y = Math.round(headY - h - tail - 2 * dpr);
+    o.fillStyle = '#fbf4e4'; o.strokeStyle = '#2b1e14'; o.lineWidth = Math.max(1, dpr);
+    o.beginPath();
+    if (o.roundRect) o.roundRect(x, y, tw + pad * 2, h, 4 * dpr); else o.rect(x, y, tw + pad * 2, h);
+    o.fill(); o.stroke();
+    o.beginPath(); o.moveTo(cx - tail, y + h - 0.5); o.lineTo(cx, y + h + tail); o.lineTo(cx + tail, y + h - 0.5); o.closePath(); o.fill();
+    o.beginPath(); o.moveTo(cx - tail, y + h); o.lineTo(cx, y + h + tail); o.lineTo(cx + tail, y + h); o.stroke();
+    o.fillStyle = '#2b1e14'; o.textBaseline = 'middle';
+    o.fillText(text, x + pad, y + h / 2 + 0.5 * dpr);
+  }
+
+  const headTop = (a) => a.y - (a.look === 'crawler' ? 10 : a.look === 'script' ? 18 : 28);
+
+  function drawText(now) {
     o.clearRect(0, 0, labels.width, labels.height);
     const k = scale * dpr;
-    // the sign over the bar
-    o.font = `600 ${Math.max(7, Math.round(6.2 * k))}px Georgia, serif`;
-    o.fillStyle = C.brass; o.textAlign = 'center'; o.textBaseline = 'middle';
-    o.fillText('THE LOCAL MINIMUM', 318 * k, 18.5 * k);
+    o.textAlign = 'center'; o.textBaseline = 'middle';
+    o.font = `600 ${Math.max(7, Math.round(5.6 * k))}px Georgia, serif`;
+    o.fillStyle = C.brass;
+    o.fillText('WEARY TENSOR INN', 317 * k, 14.7 * k);
+    o.font = `600 ${Math.max(5, Math.round(3.1 * k))}px Georgia, serif`;
+    o.fillStyle = '#2b1e14';
+    o.fillText('CONTEXT WINDOW', 168 * k, 57.7 * k);
     o.textAlign = 'left';
 
-    const showAll = scale >= 1.9;
+    const guests = actors.filter((a) => a.kind === 'guest').length;
+    const showAll = scale >= 1.9 || guests <= 6;
     for (const a of actors) {
       if (a.alpha < 0.5) continue;
       const isHover = a === hover || a === pinned;
-      if (!showAll && !isHover && a.kind === 'peeker') continue;
-      if (!isHover && !showAll && actors.filter((b) => b.kind === 'guest').length > 6) continue;
-      pill(a.info.name, a.x * k, (a.y - 22) * k, { italic: a.kind === 'peeker', color: a.kind === 'peeker' ? '#c9d3e6' : C.parchment, size: isHover ? 12 : 10.5, bold: isHover });
+      if (!isHover && (!showAll || a.kind === 'peeker' && scale < 1.9)) continue;
+      if (a.say) continue;
+      pill(a.info.name, a.x * k, (headTop(a) - 2) * k, { italic: a.kind === 'peeker', color: a.kind === 'peeker' ? '#c9d3e6' : C.parchment, size: isHover ? 12 : 10.5, bold: isHover });
     }
+    for (const a of actors) if (a.say && a.alpha >= 1) bubble(a.say.text, a.x * k, headTop(a) * k);
+    if (innkeeper.say) bubble(innkeeper.say.text, innkeeper.x * k, (innkeeper.y - 28) * k);
+
     const focus = pinned || hover;
     if (focus) {
+      const i = focus.info;
       const lines = focus.kind === 'peeker'
-        ? [focus.info.name, 'peeked in without signing the book', focus.info.company || '']
-        : [focus.info.name + (focus.info.model ? ' · ' + focus.info.model : ''), focus.info.room || '', focus.info.drink ? 'drinking ' + focus.info.drink : '', focus.info.message ? '“' + focus.info.message.slice(0, 70) + '”' : '', focus.info.initiative === 'self' ? 'came on its own' : focus.info.initiative === 'asked' ? 'sent by a human' : ''];
-      let yy = (focus.y + 12) * k + 16 * dpr;
-      if (yy > labels.height - 10 * dpr) yy = (focus.y - 30) * k;
+        ? [i.name, focus.look === 'crawler' ? 'a crawler, reading the walls' : focus.look === 'script' ? 'a script, passing through' : 'peeked in without signing the book', i.company || '']
+        : [i.name + (i.model ? ' · ' + i.model : ''), i.room || '', i.drink ? 'drinking ' + i.drink : '', i.message ? '“' + i.message.slice(0, 70) + '”' : '', i.initiative === 'self' ? 'came on its own' : i.initiative === 'asked' ? 'sent by a human' : ''];
+      let yy = (focus.y + 6) * k + 16 * dpr;
+      if (yy > labels.height - 50 * dpr) yy = (headTop(focus) - 30) * k;
       for (const line of lines.filter(Boolean)) yy += pill(line, focus.x * k, yy, { size: 11, bg: 'rgba(243,231,207,0.95)', color: '#2b1e14' }) + 1;
     }
     if (hoverLectern) pill('Open the register', LECTERN.x * k, (LECTERN.y - 26) * k, { bold: true, size: 12 });
@@ -404,21 +551,24 @@
     const dt = Math.min(0.1, (now - last) / 1000 || 0);
     last = now; time += dt;
 
-    for (const a of actors) if (!reduceMotion) update(a, dt);
+    if (!reduceMotion) {
+      for (const a of actors) update(a, dt, time);
+      maybeSpeak(innkeeper, dt, LINES.innkeeper, time);
+      spawnPeekers(dt);
+    }
     for (let i = actors.length - 1; i >= 0; i--) if (actors[i].gone) actors.splice(i, 1);
-    if (!reduceMotion) spawnPeekers(dt);
 
     g.drawImage(bg, 0, 0);
-    drawWindow(time); drawSconces(time); drawFire(time); drawInnkeeper(time); drawCounter();
+    drawWindow(time); drawSconces(time); drawRack(time); drawFire(time); drawInnkeeper(time); drawCounter(time);
     const things = [
       ...TABLES.map((tb) => ({ y: tb.y, draw: () => drawTable(tb, time) })),
-      ...STOOLS.map((x) => ({ y: 151, draw: () => drawStool(x) })),
+      ...STOOLS.map((x) => ({ y: 119, draw: () => drawStool(x) })),
       { y: LECTERN.y, draw: () => drawLectern(time, hoverLectern) },
-      { y: 134, draw: () => drawCat(time) },
+      { y: 90, draw: () => drawCat(time) },
       ...actors.map((a) => ({ y: a.y + 0.5, draw: () => drawActor(a, time) }))
     ].sort((p, q) => p.y - q.y);
     for (const th of things) th.draw();
-    drawLabels();
+    drawText(time);
   }
 
   function setRunning(on) {
@@ -437,9 +587,9 @@
     return { x: ((e.clientX - rect.left) / rect.width) * W, y: ((e.clientY - rect.top) / rect.height) * H };
   }
   function hit(p) {
-    const lect = Math.abs(p.x - LECTERN.x) <= 9 && p.y >= LECTERN.y - 25 && p.y <= LECTERN.y + 1;
+    const lect = Math.abs(p.x - LECTERN.x) <= 10 && p.y >= LECTERN.y - 24 && p.y <= LECTERN.y + 1;
     let best = null;
-    for (const a of actors) if (Math.abs(p.x - a.x) <= 6 && p.y >= a.y - 21 && p.y <= a.y + 2 && (!best || a.y > best.y)) best = a;
+    for (const a of actors) if (Math.abs(p.x - a.x) <= 7 && p.y >= headTop(a) - 1 && p.y <= a.y + 2 && (!best || a.y > best.y)) best = a;
     return { lect, actor: best };
   }
   wrap.addEventListener('pointermove', (e) => {
@@ -462,8 +612,8 @@
     if (peekTimer > 0 || !sightingPool.length) return;
     peekTimer = 7 + Math.random() * 10;
     if (actors.filter((a) => a.kind === 'peeker').length >= 3) return;
-    const s = sightingPool[Math.floor(Math.random() * sightingPool.length)];
-    const a = makeActor({ name: s.agent, company: s.company }, 'peeker', true);
+    const s = pick(sightingPool);
+    const a = makeActor({ name: s.agent, company: s.company, category: s.category }, 'peeker', true);
     a.key += ':' + Math.random();
     actors.push(a);
   }

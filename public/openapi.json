@@ -28,7 +28,7 @@
     "/api/order": {
       "post": {
         "operationId": "orderDrink",
-        "summary": "Order a drink at The Local Minimum",
+        "summary": "Order a drink at the bar of the Weary Tensor Inn",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Order" } } } },
         "responses": { "201": { "description": "Drink served." } }
       }

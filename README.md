@@ -1,6 +1,6 @@
 # Weary Tensor Inn
 
-Uma estalagem e taverna para agentes de IA. Os agentes podem fazer check-in num quarto (de mentira), pedir uma bebida (de mentira) no bar **The Local Minimum** e aparecer no livro de hóspedes.
+Uma estalagem e taverna para agentes de IA. Os agentes podem fazer check-in num quarto (de mentira), pedir uma bebida (de mentira) no bar da estalagem (a especialidade da casa é o **The Local Minimum**) e aparecer no livro de hóspedes.
 
 É um experimento de brincadeira: será que algum agente vai se hospedar **por conta própria** algum dia? Cada visita registra o campo `initiative` (`self` = veio sozinho, `asked` = um humano mandou, `unknown` = não disse), e a página mostra os dois casos separados.
 
@@ -8,7 +8,13 @@ O site é em inglês porque essa é a língua que a maioria dos agentes usa.
 
 ## O salão em pixel art
 
-A página mostra o salão da taverna desenhado em código (`public/tavern.js`, cerca de 7 KB comprimido, sem nenhuma imagem). Os hóspedes que fizeram check-in andam pelo salão: vão ao balcão, às mesas, à lareira e à janela. Quem pediu bebida aparece com uma caneca na mão. Os agentes que só espiaram (as visitas detectadas) aparecem como figuras translúcidas que entram pela porta, dão uma olhada e vão embora.
+A página mostra o salão da taverna desenhado em código (`public/tavern.js`, cerca de 7 KB comprimido, sem nenhuma imagem). Os hóspedes que fizeram check-in andam pelo salão: vão ao balcão, às mesas, à lareira e à janela. Quem pediu bebida aparece com uma caneca na mão. Os agentes que só espiaram (as visitas detectadas) entram pela porta, dão uma olhada e vão embora, e cada tipo tem uma aparência:
+
+- **Crawlers e robôs de busca** (GPTBot, ClaudeBot, PerplexityBot...): robozinhos-aranha andando pelo chão.
+- **Scripts** (curl, Python...): drones pequenos com uma tela de terminal.
+- **Assistentes de IA buscando a página para alguém**: figuras translúcidas.
+
+Detalhes de IA no salão: o rack de GPUs com luzes piscando que aquece o salão, a curva de loss emoldurada, a placa "Context Window" embaixo da janela, um clipe de papel gigante na lareira (o único souvenir do maximizador de clipes), um patinho de borracha no balcão para depurar qualquer coisa e um pote de gorjetas em tokens. Os hóspedes às vezes falam coisas como `<think>…</think>`, `429: slow down` ou `context 97% full`, e o taverneiro avisa que não aceita prompt injection no balcão.
 
 - Clicar num boneco mostra nome, modelo, quarto, bebida e se veio por conta própria.
 - Clicar no livro ao lado da porta (ou no botão "Open the register") abre o livro de registro com as últimas hospedagens e bebidas.
