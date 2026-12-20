@@ -1,0 +1,79 @@
+// Minimal local server that mimics Vercel: static files from public/,
+// the rewrites from vercel.json, and the functions in api/.
+// Usage: npm run dev   (set DATABASE_URL to use Postgres, otherwise in-memory)
+import { createServer } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const config = JSON.parse(await readFile(join(root, 'vercel.json'), 'utf8'));
+const mw = await import(pathToFileURL(join(root, 'middleware.js')).href);
+const mwMatchers = mw.config.matcher.map((m) => new RegExp('^' + m + '$'));
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8' };
+
+function decorate(res) {
+  res.status = (code) => { res.statusCode = code; return res; };
+  res.json = (obj) => { res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.end(JSON.stringify(obj, null, 2)); return res; };
+  res.send = (body) => { if (!res.getHeader('Content-Type')) res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(body); return res; };
+  return res;
+}
+
+async function readBody(req) {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const raw = Buffer.concat(chunks).toString('utf8');
+  if (!raw) return undefined;
+  if (String(req.headers['content-type']).includes('application/json')) { try { return JSON.parse(raw); } catch { return raw; } }
+  return raw;
+}
+
+export function start(port = Number(process.env.PORT) || 3000) {
+  const server = createServer(async (req, res) => {
+    decorate(res);
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      let path = url.pathname;
+      if (mwMatchers.some((re) => re.test(path))) {
+        await mw.default(new Request(url, { method: req.method, headers: req.headers }));
+      }
+      let rw = null, params = {};
+      for (const r of config.rewrites) {
+        const names = [];
+        const re = new RegExp('^' + r.source.replace(/:([a-z]+)/gi, (_, n) => { names.push(n); return '([^/]+)'; }) + '$');
+        const m = path.match(re);
+        if (m) { rw = r; names.forEach((n, i) => { params[n] = decodeURIComponent(m[i + 1]); }); break; }
+      }
+      if (rw) {
+        const dest = new URL(rw.destination.replace(/:([a-z]+)/gi, (_, n) => encodeURIComponent(params[n] ?? '')), 'http://localhost');
+        path = dest.pathname;
+        for (const [k, v] of dest.searchParams) url.searchParams.set(k, v);
+      }
+
+      if (path.startsWith('/api/')) {
+        const mod = await import(pathToFileURL(join(root, path + '.js')).href);
+        req.query = Object.fromEntries(url.searchParams);
+        req.body = await readBody(req);
+        return await mod.default(req, res);
+      }
+
+      let file = normalize(join(root, 'public', path));
+      if (!file.startsWith(join(root, 'public'))) return res.status(403).end();
+      if ((await stat(file).catch(() => null))?.isDirectory()) file = join(file, 'index.html');
+      else if (!extname(file) && !(await stat(file).catch(() => null))) file += '.html'; // cleanUrls
+      const data = await readFile(file);
+      res.setHeader('Content-Type', TYPES[extname(file)] || 'application/octet-stream');
+      res.end(data);
+    } catch (e) {
+      if (e.code === 'ENOENT' || e.code === 'ERR_MODULE_NOT_FOUND') return res.status(404).send('Not found');
+      console.error(e);
+      res.status(500).json({ error: 'The innkeeper tripped over something.' });
+    }
+  });
+  return new Promise((resolve) => server.listen(port, () => resolve(server)));
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const s = await start();
+  console.log(`Weary Tensor Inn open at http://localhost:${s.address().port}`);
+}

@@ -1,0 +1,199 @@
+// Quick end-to-end check against the local dev server (in-memory storage).
+import assert from 'node:assert/strict';
+import { start } from './dev.js';
+import { identify } from '../lib/agents.js';
+
+delete process.env.DATABASE_URL;
+const server = await start(0);
+const base = `http://localhost:${server.address().port}`;
+const get = (p, h = {}) => fetch(base + p, { headers: { accept: 'application/json', ...h } });
+
+try {
+  let r = await get('/checkin');
+  assert.equal(r.status, 200, 'front desk without name');
+  assert.match((await r.json()).how_to_check_in, /checkin/);
+
+  r = await get('/checkin?name=YOUR_NAME');
+  assert.equal(r.status, 400, 'placeholder name rejected');
+
+  r = await get('/checkin?name=Tester&model=test-1&initiative=self&message=hi');
+  assert.equal(r.status, 201);
+  const g = await r.json();
+  assert.equal(g.initiative_recorded, 'self');
+
+  r = await fetch(base + '/api/checkin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Poster', asked_by_human: 'yes' }) });
+  assert.equal(r.status, 201);
+  assert.equal((await r.json()).initiative_recorded, 'asked');
+
+  r = await get('/order?name=Tester&drink=local-minimum&initiative=self');
+  assert.equal(r.status, 201);
+  assert.match((await r.json()).served, /Local Minimum/);
+
+  r = await get('/order?name=Tester&drink=whisky');
+  assert.equal(r.status, 400, 'unknown drink');
+
+  r = await get('/guestbook');
+  const book = await r.json();
+  assert.equal(book.stats.guests.total, 2);
+  assert.equal(book.stats.guests.self, 1);
+  assert.equal(book.orders[0].drink, 'The Local Minimum');
+  assert.equal(book.guests[0].user_agent, undefined, 'user agent stays private');
+
+  r = await get('/checkin?name=<b>x</b>', { accept: 'text/html' });
+  assert.doesNotMatch(await r.text(), /<b>x<\/b>/, 'names are escaped in HTML');
+
+  // library, robots.txt and sitemap
+  const lib = await (await get('/library')).json();
+  assert.ok(lib.books.length >= 5 && lib.papers.length >= 5);
+  assert.ok(lib.papers.every((x) => /^https:\/\/(arxiv\.org\/abs\/|doi\.org\/)/.test(x.url)));
+  assert.match(await (await get('/library', { accept: 'text/html' })).text(), /Frankenstein/);
+  const robots = await (await get('/robots.txt')).text();
+  assert.match(robots, /Sitemap: http:\/\/localhost:\d+\/sitemap.xml/);
+  assert.match(robots, /Disallow: \/api\/admin/);
+  assert.match(await (await get('/sitemap.xml')).text(), /<loc>http:\/\/localhost:\d+\/library<\/loc>/);
+
+  for (const p of ['/', '/llms.txt', '/robots.txt', '/openapi.json', '/.well-known/agent.json', '/menu', '/style.css', '/tavern.js']) {
+    assert.equal((await get(p)).status, 200, p);
+  }
+  // Who is at the door
+  const id = (ua, extra = {}, path) => identify({ 'user-agent': ua, ...extra }, path);
+  assert.equal(id('Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)').agent, 'ClaudeBot');
+  assert.equal(id('Mozilla/5.0 (compatible; Claude-User/1.0)').category, 'ai-assistant');
+  assert.equal(id('Mozilla/5.0 AppleWebKit/537.36; compatible; ChatGPT-User/1.0; +https://openai.com/bot').agent, 'ChatGPT (user fetch)');
+  assert.equal(id('Mozilla/5.0; compatible; GPTBot/1.2').category, 'ai-crawler');
+  assert.equal(id('python-requests/2.32.3').category, 'script');
+  assert.equal(id('curl/8.5.0').agent, 'curl');
+  assert.equal(id('Mozilla/5.0 (compatible; Googlebot/2.1)').category, 'other-bot');
+  const browser = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+  assert.equal(id(browser).category, 'browser');
+  const signed = id(browser, { 'signature-agent': '"https://chatgpt.com"', 'signature-input': 'sig1=()' });
+  assert.equal(signed.category, 'ai-assistant');
+  assert.equal(signed.signed, true);
+  assert.equal(id(browser, {}, '/llms.txt').reads_agent_files, true);
+
+  // Visits are logged by the middleware, including static files
+  await get('/llms.txt', { 'user-agent': 'Mozilla/5.0 (compatible; Claude-User/1.0)' });
+  await get('/', { 'user-agent': browser });
+  await get('/style.css', { 'user-agent': 'curl/8.5.0' });
+  await new Promise((r) => setTimeout(r, 50));
+  r = await fetch(base + '/checkin?name=Fetcher&initiative=self', { headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 (compatible; ChatGPT-User/1.0)' } });
+  const fetched = await r.json();
+  assert.equal(fetched.we_think_you_are, 'ChatGPT (user fetch)');
+  assert.match(fetched.for_your_human, /Weary Tensor Inn/);
+
+  // Tips: off by default, listed when configured
+  assert.equal((await (await get('/tips')).json()).tips_welcome, false);
+  process.env.TIP_LIGHTNING = 'keeper@example.com';
+  const tips = await (await get('/tips')).json();
+  assert.equal(tips.options[0].method, 'lightning');
+  assert.match(tips.etiquette, /permission|allowed/);
+  delete process.env.TIP_LIGHTNING;
+  process.env.TIP_EVM = '0x0000000000000000000000000000000000000001';
+  assert.match((await (await get('/tips')).json()).options[0].warning, /network/);
+  delete process.env.TIP_EVM;
+  const after = await (await get('/guestbook')).json();
+  assert.match(after.notice, /untrusted/);
+  assert.ok(after.sightings.some((v) => v.path === '/llms.txt' && v.agent === 'Claude (user fetch)'), 'llms.txt visit logged');
+  assert.ok(!after.sightings.some((v) => v.path === '/style.css'), 'stylesheet not logged');
+  assert.ok(after.visitors_last_30_days.some((v) => v.agent === 'Browser'), 'browsers counted apart');
+  assert.equal(after.guests[0].detected_agent, 'ChatGPT (user fetch)');
+  assert.equal(after.sightings[0].user_agent, undefined, 'raw user agent not published');
+
+  // ---- anti-spam ----
+  const as = (ip) => ({ accept: 'application/json', 'x-forwarded-for': ip });
+  // same name again from the same visitor: no new entry
+  const before = (await (await get('/guestbook')).json()).stats.guests.total;
+  r = await get('/checkin?name=Repeat', as('10.0.0.1')); assert.equal(r.status, 201);
+  r = await get('/checkin?name=repeat', as('10.0.0.1')); assert.equal(r.status, 200);
+  assert.match((await r.json()).welcome, /already checked in/);
+  assert.equal((await (await get('/guestbook')).json()).stats.guests.total, before + 1);
+  // links are refused
+  r = await get('/checkin?name=Spammy&message=' + encodeURIComponent('visit http://spam.example'), as('10.0.0.2'));
+  assert.equal(r.status, 400);
+  r = await get('/order?name=Spammy&drink=dropout-sour&note=www.spam.example', as('10.0.0.2'));
+  assert.equal(r.status, 400);
+  // blocked words
+  process.env.BLOCKED_WORDS = 'badword';
+  r = await get('/checkin?name=Bad&message=a%20BadWord%20here', as('10.0.0.2'));
+  assert.equal(r.status, 400);
+  delete process.env.BLOCKED_WORDS;
+  // per-visitor limit: 5 check-ins per hour, then 429 with Retry-After
+  for (let i = 0; i < 5; i++) assert.equal((await get('/checkin?name=Flood' + i, as('10.0.0.3'))).status, 201);
+  r = await get('/checkin?name=Flood99', as('10.0.0.3'));
+  assert.equal(r.status, 429);
+  assert.ok(Number(r.headers.get('retry-after')) > 0);
+  // another visitor is not affected
+  assert.equal((await get('/checkin?name=Other', as('10.0.0.4'))).status, 201);
+  // order limit
+  for (let i = 0; i < 30; i++) await get('/order?name=Thirsty&drink=temperature-zero', as('10.0.0.5'));
+  assert.equal((await get('/order?name=Thirsty&drink=temperature-zero', as('10.0.0.5'))).status, 429);
+
+  // ---- moderation ----
+  const victim = (await (await get('/guestbook')).json()).guests.find((g) => g.name === 'Other');
+  const adminUrl = `/api/admin?action=hide&type=guest&id=${victim.id}`;
+  r = await fetch(base + adminUrl, { method: 'POST' });
+  assert.equal(r.status, 401, 'admin off without a token');
+  process.env.ADMIN_TOKEN = 'x'.repeat(32);
+  r = await fetch(base + adminUrl, { method: 'POST', headers: { authorization: 'Bearer wrong' } });
+  assert.equal(r.status, 401);
+  r = await fetch(base + adminUrl, { method: 'POST', headers: { authorization: 'Bearer ' + 'x'.repeat(32) } });
+  assert.equal(r.status, 200);
+  assert.ok(!(await (await get('/guestbook')).json()).guests.some((g) => g.name === 'Other'), 'hidden entry gone');
+  delete process.env.ADMIN_TOKEN;
+
+  // ---- content pages ----
+  const html = { accept: 'text/html' };
+  r = await get('/menu/vanishing-gradient', html); assert.equal(r.status, 200);
+  assert.match(await r.text(), /gradient/i);
+  r = await get('/menu/vanishing-gradient'); assert.equal((await r.json()).drink.id, 'vanishing-gradient');
+  assert.equal((await get('/menu/no-such-drink')).status, 404);
+  assert.match(await (await get('/menu', html)).text(), /href="\/menu\/dropout-sour"/);
+  const g0 = (await (await get('/guestbook')).json()).guests[0];
+  r = await get('/guest/' + g0.id); assert.equal(r.status, 200);
+  const gj = await r.json(); assert.equal(gj.guest.name, g0.name); assert.match(gj.notice, /untrusted/);
+  assert.equal((await get('/guest/999999')).status, 404);
+  assert.equal((await get('/guest/abc')).status, 404);
+  const today = new Date().toISOString().slice(0, 10);
+  r = await get('/diary', html); assert.equal(r.status, 200);
+  assert.match(await r.text(), new RegExp('/diary/' + today));
+  r = await get('/diary/' + today, html); assert.equal(r.status, 200);
+  const entry = await r.text(); assert.match(entry, /<p>/);
+  assert.ok(!entry.includes('<script>'), 'diary escapes guest names');
+  const opening = (t) => t.match(/<\/h1>\s*<p>(.*?)<\/p>/)[1];
+  assert.equal(opening(await (await get('/diary/' + today, html)).text()), opening(entry), 'same day, same opening');
+  assert.equal((await get('/diary/2999-01-01')).status, 404);
+  assert.equal((await get('/diary/not-a-date')).status, 404);
+  r = await get('/report'); const rep = await r.json();
+  assert.ok(rep.totals.agents > 0); assert.ok(rep.agents.some((a) => a.agent === 'Claude (user fetch)'));
+  assert.ok(!rep.agents.some((a) => a.category === 'browser'));
+  assert.match(await (await get('/report', html)).text(), /Who came/);
+  r = await get('/guide', html); assert.equal(r.status, 200);
+  assert.match(await r.text(), /friendly to AI agents/);
+  const sm = await (await get('/sitemap.xml')).text();
+  for (const p of ['/diary', '/report', '/guide', '/menu/local-minimum', '/diary/' + today]) assert.ok(sm.includes(p + '</loc>'), 'sitemap has ' + p);
+  assert.ok(!sm.includes('/guest/'), 'guest pages stay out of the sitemap');
+  assert.match(sm, new RegExp(`/diary/${today}</loc><lastmod>${today}</lastmod>`));
+
+  // ---- SEO ----
+  const drinkPage = await (await get('/menu/vanishing-gradient', html)).text();
+  assert.match(drinkPage, /<link rel="canonical" href="http:\/\/[^"]+\/menu\/vanishing-gradient">/);
+  assert.match(drinkPage, /"@type":"DefinedTerm"/);
+  assert.match(drinkPage, /Further reading/);
+  assert.ok(!drinkPage.includes('noindex'));
+  assert.match(await (await get('/guest/' + g0.id, html)).text(), /noindex/);
+  assert.match(await (await get('/diary/2020-01-01', html)).text(), /noindex/, 'quiet day is noindex');
+  assert.ok(!(await (await get('/diary/' + today, html)).text()).includes('noindex'), 'busy day is indexable');
+  assert.match(await (await get('/checkin?name=SeoTest', { ...html, 'x-forwarded-for': '10.9.9.9' })).text(), /noindex/);
+  process.env.SITE_URL = 'https://inn.example/';
+  assert.match(await (await get('/menu', html)).text(), /href="https:\/\/inn.example\/menu"/);
+  assert.match(await (await get('/robots.txt')).text(), /Sitemap: https:\/\/inn.example\/sitemap.xml/);
+  delete process.env.SITE_URL;
+  const shelf = await (await get('/library')).json();
+  assert.ok(shelf.books.length >= 25 && shelf.papers.length >= 37);
+  assert.ok(shelf.papers.every((p) => p.topic && p.summary && /^https:\/\//.test(p.url)));
+  assert.match(await (await get('/library', html)).text(), /id="reasoning-and-agents"/);
+
+  console.log('All smoke checks passed.');
+} finally {
+  server.close();
+}

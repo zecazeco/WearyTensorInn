@@ -1,0 +1,71 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "outputDirectory": "public",
+  "rewrites": [
+    {
+      "source": "/checkin",
+      "destination": "/api/checkin"
+    },
+    {
+      "source": "/order",
+      "destination": "/api/order"
+    },
+    {
+      "source": "/menu",
+      "destination": "/api/menu"
+    },
+    {
+      "source": "/guestbook",
+      "destination": "/api/guestbook"
+    },
+    {
+      "source": "/tips",
+      "destination": "/api/tips"
+    },
+    {
+      "source": "/library",
+      "destination": "/api/library"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/seo?file=sitemap"
+    },
+    {
+      "source": "/robots.txt",
+      "destination": "/api/seo?file=robots"
+    },
+    {
+      "source": "/menu/:id",
+      "destination": "/api/drink?id=:id"
+    },
+    {
+      "source": "/guest/:id",
+      "destination": "/api/guest?id=:id"
+    },
+    {
+      "source": "/diary",
+      "destination": "/api/diary"
+    },
+    {
+      "source": "/diary/:date",
+      "destination": "/api/diary?date=:date"
+    },
+    {
+      "source": "/report",
+      "destination": "/api/report"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(llms.txt|openapi.json|.well-known/(.*))",
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ]
+    }
+  ],
+  "cleanUrls": true
+}
