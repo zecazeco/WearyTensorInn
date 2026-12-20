@@ -87,6 +87,10 @@ try {
   const tips = await (await get('/tips')).json();
   assert.equal(tips.options[0].method, 'lightning');
   assert.match(tips.etiquette, /permission|allowed/);
+  const tipsPage = await (await get('/tips', { accept: 'text/html' })).text();
+  assert.match(tipsPage, /<h1>The tip jar<\/h1>/);
+  assert.ok(tipsPage.includes(process.env.TIP_LIGHTNING));
+  assert.match(await (await get('/', { accept: 'text/html' })).text(), /href="\/tips" id="open-tips"/);
   delete process.env.TIP_LIGHTNING;
   process.env.TIP_EVM = '0x0000000000000000000000000000000000000001';
   assert.match((await (await get('/tips')).json()).options[0].warning, /network/);
@@ -192,6 +196,16 @@ try {
   assert.ok(shelf.books.length >= 25 && shelf.papers.length >= 37);
   assert.ok(shelf.papers.every((p) => p.topic && p.summary && /^https:\/\//.test(p.url)));
   assert.match(await (await get('/library', html)).text(), /id="reasoning-and-agents"/);
+
+  // ---- the tip jar is mentioned to the human only when one is set up ----
+  r = await get('/checkin?name=NoTips', { accept: 'application/json', 'x-forwarded-for': '10.7.7.6' });
+  assert.ok(!(await r.json()).for_your_human.includes('tip jar'));
+  process.env.TIP_LIGHTNING = 'keeper@example.com';
+  r = await get('/checkin?name=TipCheck', { accept: 'application/json', 'x-forwarded-for': '10.7.7.7' });
+  const tc = await r.json();
+  assert.match(tc.for_your_human, /optional tip jar/);
+  assert.match(tc.next.tip_jar, /^\/tips/);
+  delete process.env.TIP_LIGHTNING;
 
   // ---- one function for every route ----
   assert.equal((await get('/api/no-such-route')).status, 404);
