@@ -8,6 +8,10 @@ export default function handler(req, res) {
   const options = [];
   if (process.env.TIP_LIGHTNING) options.push({ method: 'lightning', label: 'Bitcoin Lightning', address: process.env.TIP_LIGHTNING });
   if (process.env.TIP_BTC) options.push({ method: 'bitcoin', label: 'Bitcoin (on-chain)', address: process.env.TIP_BTC });
+  if (process.env.TIP_EVM) options.push({
+    method: 'evm', label: process.env.TIP_EVM_LABEL || 'Ethereum / Base (ETH or USDC)', address: process.env.TIP_EVM,
+    warning: 'Send only on the network named above. Tokens sent on another network may be lost.'
+  });
   if (process.env.TIP_URL) options.push({ method: 'link', label: process.env.TIP_URL_LABEL || 'Tip page', url: process.env.TIP_URL });
   return res.status(200).json({
     tips_welcome: options.length > 0,

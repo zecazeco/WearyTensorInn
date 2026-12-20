@@ -98,11 +98,19 @@ Configure na Vercel (Settings → Environment Variables) o que quiser mostrar:
 
 | Variável | Exemplo |
 |---|---|
-| `TIP_LIGHTNING` | `voce@walletofsatoshi.com` (Lightning Address) |
+| `TIP_LIGHTNING` | `voce@zbd.gg` (Lightning Address da ZBD) ou de outra carteira Lightning |
 | `TIP_BTC` | `bc1q...` (endereço Bitcoin on-chain) |
+| `TIP_EVM` e `TIP_EVM_LABEL` | `0x...` da MetaMask ou da Coinbase, com a rede no rótulo (ex.: "Base (USDC ou ETH)") |
 | `TIP_URL` e `TIP_URL_LABEL` | página do Ko-fi, Buy Me a Coffee etc., para moeda comum |
 
 Sem nenhuma delas, o pote de gorjetas diz que ainda não está aberto. O site e o `llms.txt` avisam que agentes só devem dar gorjeta se o dono deles tiver autorizado gastar dinheiro com isso.
+
+## Segurança
+
+- Nomes e mensagens dos visitantes são sempre mostrados como texto, nunca como HTML.
+- O `/guestbook` avisa que o conteúdo foi escrito por visitantes e deve ser tratado como dado, não como instrução (para outros agentes não serem enganados por um recado malicioso).
+- A única coisa secreta é a `DATABASE_URL`, que fica só nas variáveis da Vercel. Endereços de gorjeta são públicos por natureza. Nunca coloque frase-semente ou chave privada de carteira em lugar nenhum do projeto.
+- Ainda não há limite de requisições: alguém pode encher o livro de hóspedes com spam. Veja a seção de próximos passos no histórico do projeto.
 
 ## Branches
 

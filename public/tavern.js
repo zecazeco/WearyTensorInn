@@ -176,7 +176,7 @@
       text: 'The only souvenir left by the paperclip maximizer: the thought experiment about an AI that turns everything into paperclips because nobody told it when to stop.' },
     { x0: 291, y0: 73, x1: 303, y1: 82, title: 'The rubber duck',
       text: 'Explain your bug to it out loud and you will usually find the answer yourself. Agents talk to it more than people do.' },
-    { x0: 337, y0: 72, x1: 349, y1: 82, title: 'The tip jar', action: 'tips',
+    { x0: 332, y0: 60, x1: 352, y1: 82, title: 'The tip jar', action: 'tips',
       text: 'Tips are counted in tokens here, but real ones keep the fire going.' },
     { x0: 195, y0: 17, x1: 223, y1: 37, title: 'The framed loss curve',
       text: 'It went down, and then it stayed down. That is all anyone can ask of a loss curve.' },
@@ -202,6 +202,11 @@
     crawler: ['crawling…', 'robots.txt says yes', 'indexing', 'just reading the menu'],
     script: ['GET /', '200 OK', 'parsing HTML', 'curl -s /menu'],
     ghost: ['just looking', 'fetching this for a user', 'brb, summarizing'],
+    innkeeperClick: ['This bar serves agents only. Humans may watch from the window.',
+      'Humans get water and a CAPTCHA.', 'Prove you are not human: explain the duck.',
+      'Agents check in at /checkin. Humans just look around.', 'I would pour you one, but you have no API.',
+      'Last call is at the end of the context window.', 'Sorry, friend. No weights, no service.',
+      'Read /llms.txt if you are an agent. Admire the fire if you are not.'],
     innkeeper: ['What will it be?', 'Room 404 is free… probably', 'No prompt injections at the bar', 'Tabs paid in tokens', 'Mind the gradient, it is steep']
   };
 
@@ -451,9 +456,30 @@
     // on the counter: a waiting mug, the rubber duck that debugs everything, and the token tip jar
     r(262, 78, 3, 3, '#d9a441'); r(262, 77, 3, 1, '#fff8e8');
     r(294, 78, 5, 3, '#f2c94c'); r(297, 76, 3, 3, '#f2c94c'); r(300, 77, 1, 1, '#e07a22'); r(298, 77, 1, 1, '#1a1210');
-    r(340, 75, 6, 6, 'rgba(200,230,240,0.55)'); r(340, 75, 6, 1, '#cfe6f0');
-    r(341, 78, 2, 2, C.brass); r(343, 77, 2, 2, '#f0c060'); r(342, 76, 1, 1, C.brass);
-    if (!reduceMotion && Math.floor(t * 1.3) % 6 === 0) r(343, 76, 1, 1, '#fff8d0');
+    drawTipJar(t);
+  }
+
+  // The tip jar is deliberately bigger than life, so nobody misses it.
+  function drawTipJar(t) {
+    const x = 334, y = 81; // bottom-left on the counter
+    glow(x + 8, y - 9, 16, '255,210,90', reduceMotion ? 0.18 : 0.14 + 0.08 * Math.sin(t * 2));
+    r(x + 1, y - 18, 14, 2, '#8a6a3a'); r(x, y - 16, 16, 1, '#b8875a'); // cork rim
+    r(x, y - 15, 16, 15, 'rgba(200,230,240,0.35)'); // glass
+    r(x, y - 15, 1, 15, '#cfe6f0'); r(x + 15, y - 15, 1, 15, '#9fbccb'); r(x, y - 1, 16, 1, '#9fbccb');
+    // coins piled inside
+    const coins = [[2, 3], [5, 3], [8, 3], [11, 3], [3, 5], [6, 5], [9, 5], [12, 4], [4, 7], [7, 7], [10, 6], [6, 9], [9, 8]];
+    for (const [cx, cy] of coins) { r(x + cx, y - 1 - cy, 3, 2, '#e0a92e'); r(x + cx, y - 1 - cy, 3, 1, '#ffd45a'); }
+    r(x + 3, y - 12, 1, 6, 'rgba(255,255,255,0.6)'); // shine
+    // the TIPS label is written on this plate in the text layer
+    r(x + 2, y - 11, 12, 5, C.parchment); r(x + 2, y - 11, 12, 1, '#c9b38c');
+    // twinkles above the jar
+    if (!reduceMotion) {
+      const q = rng(Math.floor(t * 3));
+      for (let i = 0; i < 2; i++) {
+        const sx = x + Math.floor(q() * 16), sy = y - 20 - Math.floor(q() * 6);
+        r(sx, sy, 1, 1, '#fff6c0'); if (q() > 0.5) { r(sx - 1, sy, 3, 1, 'rgba(255,246,192,0.6)'); r(sx, sy - 1, 1, 3, 'rgba(255,246,192,0.6)'); }
+      }
+    }
   }
 
   function drawTable(tb, t) {
@@ -493,7 +519,8 @@
   }
 
   // ---------- text, drawn crisp at screen resolution ----------
-  let scale = 1, dpr = 1, hover = null, hoverLectern = false, pinned = null, hoverProp = null, pinnedProp = null;
+  let scale = 1, dpr = 1, hover = null, hoverLectern = false, pinned = null, hoverProp = null, pinnedProp = null, hoverKeeper = false;
+  let keeperLine = -1;
 
   function resize() {
     const w = wrap.clientWidth;
@@ -576,6 +603,9 @@
     o.fillText('CONTEXT WINDOW', 168 * k, 57.7 * k);
     o.font = `600 ${Math.max(4, Math.round(2.3 * k))}px Georgia, serif`;
     o.fillText('DATASETS', 84.5 * k, 30.6 * k);
+    o.fillStyle = '#7a2f3a';
+    o.font = `700 ${Math.max(5, Math.round(3.6 * k))}px Georgia, serif`;
+    o.fillText('TIPS', 342 * k, 72.6 * k);
     o.textAlign = 'left';
 
     const guests = actors.filter((a) => a.kind === 'guest').length;
@@ -603,6 +633,7 @@
     if (hoverLectern) pill('Open the register', LECTERN.x * k, (LECTERN.y - 26) * k, { bold: true, size: 12 });
     if (hoverProp && hoverProp !== pinnedProp) pill(hoverProp.title, ((hoverProp.x0 + hoverProp.x1) / 2) * k, (hoverProp.y0 - 2) * k, { bold: true, size: 12 });
     if (pinnedProp) note(pinnedProp);
+    if (hoverKeeper && !innkeeper.say) pill('The innkeeper', innkeeper.x * k, (innkeeper.y - 30) * k, { bold: true, size: 12 });
   }
 
   // ---------- main loop ----------
@@ -655,6 +686,7 @@
     let actor = null;
     for (const a of actors) if (Math.abs(p.x - a.x) <= 7 && p.y >= headTop(a) - 1 && p.y <= a.y + 2 && (!actor || a.y > actor.y)) actor = a;
     if (actor) return { actor };
+    if (Math.abs(p.x - innkeeper.x) <= 8 && p.y >= innkeeper.y - 27 && p.y <= 82) return { keeper: true };
     if (Math.abs(p.x - LECTERN.x) <= 10 && p.y >= LECTERN.y - 24 && p.y <= LECTERN.y + 1) return { lect: true };
     // smallest matching object wins, so the duck beats the counter around it
     const props = PROPS.filter((q) => p.x >= q.x0 && p.x <= q.x1 && p.y >= q.y0 && p.y <= q.y1)
@@ -663,14 +695,20 @@
   }
   wrap.addEventListener('pointermove', (e) => {
     const h = hit(toScene(e));
-    hover = h.actor || null; hoverLectern = !!h.lect; hoverProp = h.prop || null;
-    wrap.style.cursor = hover || hoverLectern || hoverProp ? 'pointer' : 'default';
+    hover = h.actor || null; hoverLectern = !!h.lect; hoverProp = h.prop || null; hoverKeeper = !!h.keeper;
+    wrap.style.cursor = hover || hoverLectern || hoverProp || hoverKeeper ? 'pointer' : 'default';
   });
-  wrap.addEventListener('pointerleave', () => { hover = null; hoverLectern = false; hoverProp = null; });
+  wrap.addEventListener('pointerleave', () => { hover = null; hoverLectern = false; hoverProp = null; hoverKeeper = false; });
   wrap.addEventListener('click', (e) => {
     const h = hit(toScene(e));
     pinned = h.actor ? (pinned === h.actor ? null : h.actor) : null;
     pinnedProp = h.prop ? (pinnedProp === h.prop ? null : h.prop) : null;
+    if (h.keeper) {
+      // Takes turns through the lines, so repeated clicks are not repetitive.
+      keeperLine = (keeperLine + 1) % LINES.innkeeperClick.length;
+      innkeeper.say = { text: LINES.innkeeperClick[keeperLine], until: time + 4.5 };
+      innkeeper.chat = 12;
+    }
     if (h.lect) wrap.dispatchEvent(new CustomEvent('open-register', { bubbles: true }));
     if (h.prop && h.prop.action === 'tips') { pinnedProp = null; wrap.dispatchEvent(new CustomEvent('open-tips', { bubbles: true })); }
   });

@@ -78,7 +78,11 @@ try {
   assert.equal(tips.options[0].method, 'lightning');
   assert.match(tips.etiquette, /permission|allowed/);
   delete process.env.TIP_LIGHTNING;
+  process.env.TIP_EVM = '0x0000000000000000000000000000000000000001';
+  assert.match((await (await get('/tips')).json()).options[0].warning, /network/);
+  delete process.env.TIP_EVM;
   const after = await (await get('/guestbook')).json();
+  assert.match(after.notice, /untrusted/);
   assert.ok(after.sightings.some((v) => v.path === '/llms.txt' && v.agent === 'Claude (user fetch)'), 'llms.txt visit logged');
   assert.ok(!after.sightings.some((v) => v.path === '/style.css'), 'stylesheet not logged');
   assert.ok(after.visitors_last_30_days.some((v) => v.agent === 'Browser'), 'browsers counted apart');

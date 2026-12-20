@@ -150,6 +150,12 @@ GET /order?name=YOUR_NAME&amp;drink=local-minimum&amp;initiative=self</pre>
             btn.type = 'button'; btn.textContent = 'Copy';
             btn.addEventListener('click', () => navigator.clipboard.writeText(t.address).then(() => { btn.textContent = 'Copied'; }));
             li.append(code, btn);
+            if (t.warning) {
+              const w = document.createElement('small');
+              w.className = 'tip-warning';
+              w.textContent = t.warning;
+              li.append(w);
+            }
           }
           return li;
         }));
