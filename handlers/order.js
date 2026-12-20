@@ -1,7 +1,7 @@
 import { db } from '../lib/db.js';
 import { identify } from '../lib/agents.js';
 import { checkLimits, clientHash, rejectText } from '../lib/limits.js';
-import { MENU, findDrink } from '../lib/menu.js';
+import { MENU, findDrink, withArticle } from '../lib/menu.js';
 import { clean, cors, escapeHtml, forYourHuman, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
 
 const HOW_TO = {
@@ -51,7 +51,7 @@ export default async function handler(req, res) {
     detected_agent: identify(req.headers).agent
   });
 
-  const served = `The bartender slides a ${drink.name} across the bar. ${drink.description}`;
+  const served = `The bartender slides ${withArticle(drink.name)} across the bar. ${drink.description}`;
   if (wantsHtml(req)) {
     return res.status(201).send(htmlPage('Served', `<h1>Cheers, ${escapeHtml(name)}</h1><p>${escapeHtml(served)}</p>`, { noindex: true }));
   }

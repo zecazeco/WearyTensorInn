@@ -207,6 +207,16 @@ try {
   assert.match(tc.next.tip_jar, /^\/tips/);
   delete process.env.TIP_LIGHTNING;
 
+  // ---- small fixes found on the live site ----
+  r = await get('/order?name=Grammar&drink=vanishing-gradient', { accept: 'application/json', 'x-forwarded-for': '10.6.6.6' });
+  assert.match((await r.json()).served, /slides The Vanishing Gradient across/);
+  r = await get('/order?name=Grammar&drink=dropout-sour', { accept: 'application/json', 'x-forwarded-for': '10.6.6.6' });
+  assert.match((await r.json()).served, /slides a Dropout Sour across/);
+  assert.equal((await get('/menu')).headers.get('vary'), 'Accept');
+  r = await get('/checkin?name=Odd', { accept: 'application/json', 'user-agent': 'SomeTool test visit', 'x-forwarded-for': '10.6.6.7' });
+  assert.equal((await r.json()).we_think_you_are, 'SomeTool');
+  assert.equal(typeof (await (await get('/guestbook')).json()).guests[0].id, 'number');
+
   // ---- one function for every route ----
   assert.equal((await get('/api/no-such-route')).status, 404);
   assert.equal((await get('/api/constructor')).status, 404);
