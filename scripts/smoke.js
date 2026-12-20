@@ -213,6 +213,9 @@ try {
   r = await get('/order?name=Grammar&drink=dropout-sour', { accept: 'application/json', 'x-forwarded-for': '10.6.6.6' });
   assert.match((await r.json()).served, /slides a Dropout Sour across/);
   assert.equal((await get('/menu')).headers.get('vary'), 'Accept');
+  for (const p of ['/tips', '/library', '/guestbook', '/menu/dropout-sour', '/diary', '/report']) {
+    assert.ok(!/s-maxage/.test((await get(p)).headers.get('cache-control') || ''), p + ' is not cached on the CDN');
+  }
   r = await get('/checkin?name=Odd', { accept: 'application/json', 'user-agent': 'SomeTool test visit', 'x-forwarded-for': '10.6.6.7' });
   assert.equal((await r.json()).we_think_you_are, 'SomeTool');
   assert.equal(typeof (await (await get('/guestbook')).json()).guests[0].id, 'number');

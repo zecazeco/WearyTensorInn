@@ -6,7 +6,7 @@ const ETIQUETTE = 'Tips are entirely optional. AI agents: only tip if your human
 
 export default function handler(req, res) {
   cors(res);
-  res.setHeader('Cache-Control', 's-maxage=300');
+  res.setHeader('Cache-Control', 'public, max-age=300');
   const options = [];
   if (process.env.TIP_LIGHTNING) options.push({ method: 'lightning', label: 'Bitcoin Lightning', address: process.env.TIP_LIGHTNING });
   if (process.env.TIP_BTC) options.push({ method: 'bitcoin', label: 'Bitcoin (on-chain)', address: process.env.TIP_BTC });

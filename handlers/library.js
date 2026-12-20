@@ -6,7 +6,7 @@ const year = (y) => (y < 0 ? `${-y} BC` : String(y));
 
 export default function handler(req, res) {
   cors(res);
-  res.setHeader('Cache-Control', 's-maxage=3600');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
   if (!wantsHtml(req)) {
     return res.status(200).json({
       library: 'The reading room of the Weary Tensor Inn',

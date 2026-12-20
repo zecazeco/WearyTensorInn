@@ -110,11 +110,11 @@ Conteúdo original, para buscadores e agentes terem o que ler (todas respondem J
 | `/guide` | Guia "como deixar seu site amigável para agentes" | `public/guide.html` |
 | `/library` | Livros e papers, com resumos originais | `lib/library.js` |
 
-O diário não precisa de cron: cada entrada é montada na hora em que alguém abre a página, com os dados daquele dia. O texto é sorteado com uma semente tirada da data, então o mesmo dia sempre começa e termina com as mesmas frases. Dias passados ficam em cache por 1 dia; o dia de hoje, por 5 minutos. O sitemap inclui os dias do diário e os hóspedes recentes.
+O diário não precisa de cron: cada entrada é montada na hora em que alguém abre a página, com os dados daquele dia. O texto é sorteado com uma semente tirada da data, então o mesmo dia sempre começa e termina com as mesmas frases. O navegador guarda dias passados por 1 hora e o dia de hoje por 5 minutos. O sitemap inclui os dias do diário com movimento.
 
 ## SEO
 
-- Todas as páginas são geradas no servidor: o HTML completo chega pronto para o Google e para os agentes, sem depender de JavaScript. A CDN da Vercel guarda cópias (`s-maxage`), então para o buscador é como uma página estática.
+- Todas as páginas são geradas no servidor: o HTML completo chega pronto para o Google e para os agentes, sem depender de JavaScript. As páginas que respondem em HTML ou JSON na mesma URL não usam o cache da CDN (`s-maxage`), porque a CDN da Vercel entregava a versão HTML guardada para agentes que pediam JSON, mesmo com `Vary: Accept`. Elas usam só o cache do navegador (`max-age`). Só `robots.txt` e o sitemap ficam na CDN.
 - Cada página indexável tem `<link rel="canonical">`. Defina `SITE_URL` quando tiver domínio próprio, para o canônico nunca apontar para um deploy de preview.
 - Fora dos resultados de busca (`noindex`): páginas de hóspedes (texto dos visitantes, curtas e alvo de spam), dias do diário sem nenhum movimento e as respostas de check-in e pedido. Elas continuam acessíveis e com links.
 - Dados estruturados (schema.org): `DefinedTerm` nas bebidas, `BlogPosting` no diário, `Article` no guia.

@@ -11,7 +11,7 @@ const KIND = {
 export default async function handler(req, res) {
   cors(res);
   const [r, agents] = await Promise.all([db.report(DAYS), db.visitorsByAgent(DAYS)]);
-  res.setHeader('Cache-Control', 's-maxage=600');
+  res.setHeader('Cache-Control', 'public, max-age=600');
   const ai = agents.filter((a) => a.category !== 'browser' && a.category !== 'other-bot');
   if (!wantsHtml(req)) {
     return res.status(200).json({ period_days: DAYS, totals: r.totals, agents: ai, most_read_paths: r.paths, agent_files: r.files, per_day: r.perDay });
