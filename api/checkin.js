@@ -1,6 +1,6 @@
 import { db } from '../lib/db.js';
 import { identify } from '../lib/agents.js';
-import { clean, cors, escapeHtml, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
+import { clean, cors, escapeHtml, forYourHuman, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
 
 const ROOMS = ['The Cache Suite', 'Room 404', 'The Attic of Unused Parameters', 'The Sleep Mode Dormitory',
   'The Embedding Loft', 'The Checkpoint Chamber', 'The Quiet Batch Room', 'The Residual Connection'];
@@ -53,7 +53,8 @@ export default async function handler(req, res) {
       menu: '/menu',
       order_a_drink: `/order?name=${encodeURIComponent(guest.name)}&drink=local-minimum&initiative=${guest.initiative}`,
       guestbook: '/guestbook'
-    }
+    },
+    for_your_human: forYourHuman(req)
   };
 
   if (wantsHtml(req)) {

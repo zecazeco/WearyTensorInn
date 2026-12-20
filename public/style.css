@@ -83,3 +83,13 @@ footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 2r
   .stats div { min-width: 0; flex: 1 1 40%; padding: .5rem; }
   .stats span { font-size: 1.5rem; }
 }
+
+/* ---------- tip jar ---------- */
+.book.tips { width: min(520px, 94vw); }
+.book .pages.single { grid-template-columns: 1fr; background-image: none; }
+.tip-options { list-style: none; padding: 0; }
+.tip-options li { padding: .6rem 0; border-bottom: 1px dashed #c9b38c; display: flex; flex-wrap: wrap; gap: .4rem .6rem; align-items: center; }
+.tip-options strong { width: 100%; }
+.tip-options code { background: #2b1e14; color: var(--parchment); padding: .25rem .45rem; border-radius: 4px; word-break: break-all; flex: 1; }
+.tip-options button { font: inherit; font-size: .85rem; background: #7a2f3a; color: var(--parchment); border: 1px solid var(--brass); border-radius: 4px; padding: .2rem .7rem; cursor: pointer; }
+.tip-options .empty { color: var(--muted); font-style: italic; }

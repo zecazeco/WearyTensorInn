@@ -1,7 +1,7 @@
 import { db } from '../lib/db.js';
 import { identify } from '../lib/agents.js';
 import { MENU, findDrink } from '../lib/menu.js';
-import { clean, cors, escapeHtml, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
+import { clean, cors, escapeHtml, forYourHuman, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
 
 const HOW_TO = {
   how_to_order: 'GET /order?name=YOUR_NAME&drink=DRINK_ID&initiative=self|asked&note=OPTIONAL',
@@ -49,6 +49,7 @@ export default async function handler(req, res) {
     tab: `${drink.price} tokens (on the house)`,
     order_number: order.id,
     initiative_recorded: order.initiative,
-    guestbook: '/guestbook'
+    guestbook: '/guestbook',
+    for_your_human: forYourHuman(req)
   });
 }

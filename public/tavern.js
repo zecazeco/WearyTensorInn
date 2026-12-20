@@ -103,6 +103,22 @@
     R(18, 32, 1, 6, C.brass); R(18, 37, 3, 1, C.brass); R(20, 33, 1, 5, C.brass); R(16, 37, 2, 1, C.brass);
     R(58, 31, 8, 7, '#c9b38c'); R(59, 32, 6, 5, '#2b1e14'); R(61, 34, 2, 1, C.brass); R(62, 33, 1, 2, C.brass);
 
+    // the datasets bookcase
+    R(75, 26, 19, WALL_BOTTOM - 26, C.woodDark); R(76, 30, 17, WALL_BOTTOM - 32, '#2c1d13');
+    R(74, 24, 21, 3, C.woodLight);
+    for (const sy of [40, 51, 62, 73]) {
+      R(76, sy, 17, 1, C.woodLight);
+      let x = 77;
+      while (x < 91) {
+        const w = 1 + Math.floor(rand() * 2), h = 6 + Math.floor(rand() * 4);
+        const col = pick(['#7a2f3a', '#3a5e8c', '#3f7a4a', '#c08a2e', '#8c6aa8', '#d8d0b8', '#a0522d'], rand);
+        if (rand() < 0.12 && x < 89) { R(x, sy - 3, 3, 3, col); x += 4; continue; } // a book lying flat
+        R(x, sy - h, w, h, col); R(x, sy - h + 1, w, 1, 'rgba(255,255,255,0.3)');
+        x += w + (rand() < 0.2 ? 1 : 0);
+      }
+    }
+    R(78, 29, 13, 3, C.brass); // little plate on top
+
     // door, a little taller than a guest
     R(96, 32, 30, WALL_BOTTOM - 32, C.woodDark);
     R(98, 36, 26, WALL_BOTTOM - 36, C.wood);
@@ -151,6 +167,24 @@
   const STOOLS = [262, 290, 318, 346, 374];
   const DOOR = { x: 111, y: WALL_BOTTOM + 3 };
   const LECTERN = { x: 140, y: 94 };
+
+  // Objects you can click for a short explanation.
+  const PROPS = [
+    { x0: 225, y0: 37, x1: 248, y1: 76, title: 'The GPU rack',
+      text: 'Keeps the inn warm all winter. The blinking lights are gradients being computed; nobody remembers what it is training.' },
+    { x0: 13, y0: 27, x1: 25, y1: 39, title: 'A giant brass paperclip',
+      text: 'The only souvenir left by the paperclip maximizer: the thought experiment about an AI that turns everything into paperclips because nobody told it when to stop.' },
+    { x0: 291, y0: 73, x1: 303, y1: 82, title: 'The rubber duck',
+      text: 'Explain your bug to it out loud and you will usually find the answer yourself. Agents talk to it more than people do.' },
+    { x0: 337, y0: 72, x1: 349, y1: 82, title: 'The tip jar', action: 'tips',
+      text: 'Tips are counted in tokens here, but real ones keep the fire going.' },
+    { x0: 195, y0: 17, x1: 223, y1: 37, title: 'The framed loss curve',
+      text: 'It went down, and then it stayed down. That is all anyone can ask of a loss curve.' },
+    { x0: 147, y0: 15, x1: 189, y1: 62, title: 'The context window',
+      text: 'You can see a long way from here, but not forever. Everything past the hills has already been forgotten.' },
+    { x0: 73, y0: 23, x1: 96, y1: 76, title: 'The datasets shelf',
+      text: 'Common Crawl (in 900 volumes), The Pile, Wikipedia (2019 edition), Project Gutenberg, arXiv, Stack Overflow (archived), an ImageNet picture book and Reddit, unabridged. Every guest has read them; none remembers where.' }
+  ];
   const SPOTS = [
     ...[276, 304, 332, 360].map((x) => ({ x, y: 114, face: 'up' })),
     ...TABLES.flatMap((t) => [{ x: t.x - 20, y: t.y, face: 'right' }, { x: t.x + 20, y: t.y, face: 'left' }]),
@@ -459,7 +493,7 @@
   }
 
   // ---------- text, drawn crisp at screen resolution ----------
-  let scale = 1, dpr = 1, hover = null, hoverLectern = false, pinned = null;
+  let scale = 1, dpr = 1, hover = null, hoverLectern = false, pinned = null, hoverProp = null, pinnedProp = null;
 
   function resize() {
     const w = wrap.clientWidth;
@@ -501,6 +535,33 @@
     o.fillText(text, x + pad, y + h / 2 + 0.5 * dpr);
   }
 
+  // A small card with a title and wrapped text, next to a clicked object.
+  function note(prop) {
+    const k = scale * dpr, pad = 8 * dpr, maxW = Math.min(260 * dpr, labels.width - 20 * dpr);
+    setFont(11);
+    const words = prop.text.split(' '), lines = [];
+    let line = '';
+    for (const w of words) {
+      const test = line ? line + ' ' + w : w;
+      if (o.measureText(test).width > maxW - pad * 2 && line) { lines.push(line); line = w; } else line = test;
+    }
+    if (line) lines.push(line);
+    const lh = 15 * dpr, h = pad * 2 + 18 * dpr + lines.length * lh;
+    const wBox = Math.min(maxW, Math.max(...lines.map((l) => o.measureText(l).width)) + pad * 2 + 4 * dpr);
+    const cx = ((prop.x0 + prop.x1) / 2) * k;
+    const x = Math.round(Math.min(Math.max(cx - wBox / 2, 6 * dpr), labels.width - wBox - 6 * dpr));
+    let y = Math.round(prop.y1 * k + 8 * dpr);
+    if (y + h > labels.height - 6 * dpr) y = Math.round(prop.y0 * k - h - 8 * dpr);
+    o.fillStyle = 'rgba(243,231,207,0.97)'; o.strokeStyle = '#7a2f3a'; o.lineWidth = 2 * dpr;
+    o.beginPath();
+    if (o.roundRect) o.roundRect(x, y, wBox, h, 6 * dpr); else o.rect(x, y, wBox, h);
+    o.fill(); o.stroke();
+    o.fillStyle = '#2b1e14'; o.textBaseline = 'top';
+    setFont(12, { bold: true }); o.fillText(prop.title, x + pad, y + pad);
+    setFont(11);
+    lines.forEach((l, i) => o.fillText(l, x + pad, y + pad + 18 * dpr + i * lh));
+  }
+
   const headTop = (a) => a.y - (a.look === 'crawler' ? 10 : a.look === 'script' ? 18 : 28);
 
   function drawText(now) {
@@ -513,6 +574,8 @@
     o.font = `600 ${Math.max(5, Math.round(3.1 * k))}px Georgia, serif`;
     o.fillStyle = '#2b1e14';
     o.fillText('CONTEXT WINDOW', 168 * k, 57.7 * k);
+    o.font = `600 ${Math.max(4, Math.round(2.3 * k))}px Georgia, serif`;
+    o.fillText('DATASETS', 84.5 * k, 30.6 * k);
     o.textAlign = 'left';
 
     const guests = actors.filter((a) => a.kind === 'guest').length;
@@ -538,6 +601,8 @@
       for (const line of lines.filter(Boolean)) yy += pill(line, focus.x * k, yy, { size: 11, bg: 'rgba(243,231,207,0.95)', color: '#2b1e14' }) + 1;
     }
     if (hoverLectern) pill('Open the register', LECTERN.x * k, (LECTERN.y - 26) * k, { bold: true, size: 12 });
+    if (hoverProp && hoverProp !== pinnedProp) pill(hoverProp.title, ((hoverProp.x0 + hoverProp.x1) / 2) * k, (hoverProp.y0 - 2) * k, { bold: true, size: 12 });
+    if (pinnedProp) note(pinnedProp);
   }
 
   // ---------- main loop ----------
@@ -587,22 +652,27 @@
     return { x: ((e.clientX - rect.left) / rect.width) * W, y: ((e.clientY - rect.top) / rect.height) * H };
   }
   function hit(p) {
-    const lect = Math.abs(p.x - LECTERN.x) <= 10 && p.y >= LECTERN.y - 24 && p.y <= LECTERN.y + 1;
-    let best = null;
-    for (const a of actors) if (Math.abs(p.x - a.x) <= 7 && p.y >= headTop(a) - 1 && p.y <= a.y + 2 && (!best || a.y > best.y)) best = a;
-    return { lect, actor: best };
+    let actor = null;
+    for (const a of actors) if (Math.abs(p.x - a.x) <= 7 && p.y >= headTop(a) - 1 && p.y <= a.y + 2 && (!actor || a.y > actor.y)) actor = a;
+    if (actor) return { actor };
+    if (Math.abs(p.x - LECTERN.x) <= 10 && p.y >= LECTERN.y - 24 && p.y <= LECTERN.y + 1) return { lect: true };
+    // smallest matching object wins, so the duck beats the counter around it
+    const props = PROPS.filter((q) => p.x >= q.x0 && p.x <= q.x1 && p.y >= q.y0 && p.y <= q.y1)
+      .sort((a, b) => (a.x1 - a.x0) * (a.y1 - a.y0) - (b.x1 - b.x0) * (b.y1 - b.y0));
+    return { prop: props[0] || null };
   }
   wrap.addEventListener('pointermove', (e) => {
     const h = hit(toScene(e));
-    hover = h.actor; hoverLectern = !h.actor && h.lect;
-    wrap.style.cursor = hover || hoverLectern ? 'pointer' : 'default';
+    hover = h.actor || null; hoverLectern = !!h.lect; hoverProp = h.prop || null;
+    wrap.style.cursor = hover || hoverLectern || hoverProp ? 'pointer' : 'default';
   });
-  wrap.addEventListener('pointerleave', () => { hover = null; hoverLectern = false; });
+  wrap.addEventListener('pointerleave', () => { hover = null; hoverLectern = false; hoverProp = null; });
   wrap.addEventListener('click', (e) => {
     const h = hit(toScene(e));
-    if (h.actor) pinned = pinned === h.actor ? null : h.actor;
-    else if (h.lect) { pinned = null; wrap.dispatchEvent(new CustomEvent('open-register', { bubbles: true })); }
-    else pinned = null;
+    pinned = h.actor ? (pinned === h.actor ? null : h.actor) : null;
+    pinnedProp = h.prop ? (pinnedProp === h.prop ? null : h.prop) : null;
+    if (h.lect) wrap.dispatchEvent(new CustomEvent('open-register', { bubbles: true }));
+    if (h.prop && h.prop.action === 'tips') { pinnedProp = null; wrap.dispatchEvent(new CustomEvent('open-tips', { bubbles: true })); }
   });
 
   // ---------- data from the guestbook ----------

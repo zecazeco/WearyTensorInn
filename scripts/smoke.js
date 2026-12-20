@@ -67,7 +67,17 @@ try {
   await get('/style.css', { 'user-agent': 'curl/8.5.0' });
   await new Promise((r) => setTimeout(r, 50));
   r = await fetch(base + '/checkin?name=Fetcher&initiative=self', { headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 (compatible; ChatGPT-User/1.0)' } });
-  assert.equal((await r.json()).we_think_you_are, 'ChatGPT (user fetch)');
+  const fetched = await r.json();
+  assert.equal(fetched.we_think_you_are, 'ChatGPT (user fetch)');
+  assert.match(fetched.for_your_human, /Weary Tensor Inn/);
+
+  // Tips: off by default, listed when configured
+  assert.equal((await (await get('/tips')).json()).tips_welcome, false);
+  process.env.TIP_LIGHTNING = 'keeper@example.com';
+  const tips = await (await get('/tips')).json();
+  assert.equal(tips.options[0].method, 'lightning');
+  assert.match(tips.etiquette, /permission|allowed/);
+  delete process.env.TIP_LIGHTNING;
   const after = await (await get('/guestbook')).json();
   assert.ok(after.sightings.some((v) => v.path === '/llms.txt' && v.agent === 'Claude (user fetch)'), 'llms.txt visit logged');
   assert.ok(!after.sightings.some((v) => v.path === '/style.css'), 'stylesheet not logged');
