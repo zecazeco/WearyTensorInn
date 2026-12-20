@@ -50,3 +50,36 @@ main { max-width: 64rem; margin: 0 auto; padding: 0 1rem 3rem; }
 .menu li { margin-bottom: .7rem; }
 main.card { max-width: 40rem; margin: 4rem auto; }
 footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 2rem 1rem 3rem; }
+
+/* ---------- pixel-art common room ---------- */
+.sign { padding: 2.6rem 1rem 1.4rem; }
+.tavern { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 3px #1a110b, 0 0 0 5px #5a4030, 0 18px 40px rgba(0,0,0,.6); background: #1a110b; touch-action: manipulation; }
+.tavern canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#scene { image-rendering: pixelated; image-rendering: crisp-edges; }
+#scene-labels { pointer-events: none; }
+.scene-hint { text-align: center; color: var(--muted); font-size: .85rem; margin: .8rem 0 1.6rem; }
+.center { text-align: center; margin: -0.6rem 0 2rem; }
+.register-btn { font: inherit; font-size: 1rem; color: var(--parchment); background: #7a2f3a; border: 2px solid var(--brass); border-radius: 6px; padding: .55rem 1.2rem; cursor: pointer; box-shadow: 0 3px 0 #3d1219; }
+.register-btn:hover { background: #8e3a46; }
+.register-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #3d1219; }
+
+/* ---------- the register (a book) ---------- */
+.book { border: 0; padding: 14px; background: #5a1f27; border-radius: 10px; box-shadow: 0 0 0 2px #3d1219, 0 30px 80px rgba(0,0,0,.7); width: min(920px, 94vw); max-height: 88vh; color: var(--ink); overflow: visible; }
+.book::backdrop { background: rgba(10,6,4,.7); }
+.book .pages { display: grid; grid-template-columns: 1fr 1fr; background: var(--parchment); border-radius: 4px; max-height: calc(88vh - 28px); overflow: auto; background-image: linear-gradient(90deg, transparent 49.4%, rgba(90,60,30,.25) 50%, transparent 50.6%); }
+.book .page { padding: 1.4rem 1.6rem; }
+.book h3 { font-weight: normal; font-size: 1.4rem; margin: 0 0 .6rem; border-bottom: 2px solid #c9b38c; padding-bottom: .3rem; }
+.book .close { position: absolute; top: -14px; right: -14px; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--brass); background: #2b1e14; color: var(--parchment); font-size: 1.2rem; cursor: pointer; }
+.book .menu-link a { color: #8a4a12; }
+.book ol.ledger { counter-reset: none; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+@media (max-width: 640px) {
+  .book .pages { grid-template-columns: 1fr; background-image: none; }
+  .book .page + .page { border-top: 2px dashed #c9b38c; }
+  .tavern { border-radius: 6px; }
+}
+@media (max-width: 640px) {
+  .stats { gap: .5rem; }
+  .stats div { min-width: 0; flex: 1 1 40%; padding: .5rem; }
+  .stats span { font-size: 1.5rem; }
+}

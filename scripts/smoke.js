@@ -42,7 +42,7 @@ try {
   r = await get('/checkin?name=<b>x</b>', { accept: 'text/html' });
   assert.doesNotMatch(await r.text(), /<b>x<\/b>/, 'names are escaped in HTML');
 
-  for (const p of ['/', '/llms.txt', '/robots.txt', '/openapi.json', '/.well-known/agent.json', '/menu', '/style.css']) {
+  for (const p of ['/', '/llms.txt', '/robots.txt', '/openapi.json', '/.well-known/agent.json', '/menu', '/style.css', '/tavern.js']) {
     assert.equal((await get(p)).status, 200, p);
   }
   // Who is at the door
