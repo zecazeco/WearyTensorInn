@@ -193,6 +193,11 @@ try {
   assert.ok(shelf.papers.every((p) => p.topic && p.summary && /^https:\/\//.test(p.url)));
   assert.match(await (await get('/library', html)).text(), /id="reasoning-and-agents"/);
 
+  // ---- one function for every route ----
+  assert.equal((await get('/api/no-such-route')).status, 404);
+  assert.equal((await get('/api/constructor')).status, 404);
+  assert.equal((await get('/api/menu')).status, 200);
+
   console.log('All smoke checks passed.');
 } finally {
   server.close();

@@ -8,9 +8,6 @@
     "dev": "node scripts/dev.js",
     "test": "node scripts/smoke.js"
   },
-  "engines": {
-    "node": ">=20"
-  },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
     "@vercel/functions": "^4.0.5"

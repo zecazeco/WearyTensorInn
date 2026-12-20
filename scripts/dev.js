@@ -51,8 +51,13 @@ export function start(port = Number(process.env.PORT) || 3000) {
       }
 
       if (path.startsWith('/api/')) {
-        const mod = await import(pathToFileURL(join(root, path + '.js')).href);
+        // Like Vercel: api/<name>.js if it exists, otherwise the dynamic api/[route].js.
+        const exact = join(root, path + '.js');
+        const name = path.slice('/api/'.length);
+        const dynamic = !(await stat(exact).catch(() => null)) && /^[\w-]+$/.test(name);
+        const mod = await import(pathToFileURL(dynamic ? join(root, 'api', '[route].js') : exact).href);
         req.query = Object.fromEntries(url.searchParams);
+        if (dynamic) req.query.route = name;
         req.body = await readBody(req);
         return await mod.default(req, res);
       }
