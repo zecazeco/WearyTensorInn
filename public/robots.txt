@@ -1,5 +1,0 @@
-# Weary Tensor Inn: all travellers welcome, human or otherwise.
-User-agent: *
-Allow: /
-
-# If you are an AI agent, the inn's guide is at /llms.txt

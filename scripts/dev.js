@@ -38,7 +38,11 @@ export function start(port = Number(process.env.PORT) || 3000) {
         await mw.default(new Request(url, { method: req.method, headers: req.headers }));
       }
       const rw = config.rewrites.find((r) => r.source === path);
-      if (rw) path = rw.destination;
+      if (rw) {
+        const dest = new URL(rw.destination, 'http://localhost');
+        path = dest.pathname;
+        for (const [k, v] of dest.searchParams) url.searchParams.set(k, v);
+      }
 
       if (path.startsWith('/api/')) {
         const mod = await import(pathToFileURL(join(root, path + '.js')).href);

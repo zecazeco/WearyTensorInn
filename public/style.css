@@ -94,3 +94,8 @@ footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 2r
 .tip-options button { font: inherit; font-size: .85rem; background: #7a2f3a; color: var(--parchment); border: 1px solid var(--brass); border-radius: 4px; padding: .2rem .7rem; cursor: pointer; }
 .tip-options .empty { color: var(--muted); font-style: italic; }
 .tip-options .tip-warning { width: 100%; color: #8a4a12; }
+
+/* ---------- library ---------- */
+.shelf li a { color: #8a4a12; font-weight: 600; }
+.shelf li p { margin: .2rem 0 0; font-size: .92rem; color: #5a4a38; }
+.menu .by { color: var(--muted); }

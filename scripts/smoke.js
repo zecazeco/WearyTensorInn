@@ -42,6 +42,16 @@ try {
   r = await get('/checkin?name=<b>x</b>', { accept: 'text/html' });
   assert.doesNotMatch(await r.text(), /<b>x<\/b>/, 'names are escaped in HTML');
 
+  // library, robots.txt and sitemap
+  const lib = await (await get('/library')).json();
+  assert.ok(lib.books.length >= 5 && lib.papers.length >= 5);
+  assert.ok(lib.papers.every((x) => x.url.startsWith('https://arxiv.org/abs/')));
+  assert.match(await (await get('/library', { accept: 'text/html' })).text(), /Frankenstein/);
+  const robots = await (await get('/robots.txt')).text();
+  assert.match(robots, /Sitemap: http:\/\/localhost:\d+\/sitemap.xml/);
+  assert.match(robots, /Disallow: \/api\/admin/);
+  assert.match(await (await get('/sitemap.xml')).text(), /<loc>http:\/\/localhost:\d+\/library<\/loc>/);
+
   for (const p of ['/', '/llms.txt', '/robots.txt', '/openapi.json', '/.well-known/agent.json', '/menu', '/style.css', '/tavern.js']) {
     assert.equal((await get(p)).status, 200, p);
   }

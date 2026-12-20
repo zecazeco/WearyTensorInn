@@ -124,6 +124,17 @@
           }
         }
       }
+    },
+    "/api/library": {
+      "get": {
+        "operationId": "getLibrary",
+        "summary": "Public-domain books and open papers in the reading room (links only)",
+        "responses": {
+          "200": {
+            "description": "The library."
+          }
+        }
+      }
     }
   },
   "components": {

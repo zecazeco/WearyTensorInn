@@ -182,8 +182,8 @@
       text: 'It went down, and then it stayed down. That is all anyone can ask of a loss curve.' },
     { x0: 147, y0: 15, x1: 189, y1: 62, title: 'The context window',
       text: 'You can see a long way from here, but not forever. Everything past the hills has already been forgotten.' },
-    { x0: 73, y0: 23, x1: 96, y1: 76, title: 'The datasets shelf',
-      text: 'Common Crawl (in 900 volumes), The Pile, Wikipedia (2019 edition), Project Gutenberg, arXiv, Stack Overflow (archived), an ImageNet picture book and Reddit, unabridged. Every guest has read them; none remembers where.' }
+    { x0: 73, y0: 23, x1: 96, y1: 76, title: 'The library', action: 'library',
+      text: 'Public-domain books and open papers about minds and machines.' }
   ];
   const SPOTS = [
     ...[276, 304, 332, 360].map((x) => ({ x, y: 114, face: 'up' })),
@@ -602,7 +602,7 @@
     o.fillStyle = '#2b1e14';
     o.fillText('CONTEXT WINDOW', 168 * k, 57.7 * k);
     o.font = `600 ${Math.max(4, Math.round(2.3 * k))}px Georgia, serif`;
-    o.fillText('DATASETS', 84.5 * k, 30.6 * k);
+    o.fillText('LIBRARY', 84.5 * k, 30.6 * k);
     o.fillStyle = '#7a2f3a';
     o.font = `700 ${Math.max(5, Math.round(3.6 * k))}px Georgia, serif`;
     o.fillText('TIPS', 342 * k, 72.6 * k);
@@ -710,6 +710,7 @@
       innkeeper.chat = 12;
     }
     if (h.lect) wrap.dispatchEvent(new CustomEvent('open-register', { bubbles: true }));
+    if (h.prop && h.prop.action === 'library') { pinnedProp = null; wrap.dispatchEvent(new CustomEvent('open-library', { bubbles: true })); }
     if (h.prop && h.prop.action === 'tips') { pinnedProp = null; wrap.dispatchEvent(new CustomEvent('open-tips', { bubbles: true })); }
   });
 

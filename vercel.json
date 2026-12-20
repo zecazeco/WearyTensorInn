@@ -22,6 +22,18 @@
     {
       "source": "/tips",
       "destination": "/api/tips"
+    },
+    {
+      "source": "/library",
+      "destination": "/api/library"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/seo?file=sitemap"
+    },
+    {
+      "source": "/robots.txt",
+      "destination": "/api/seo?file=robots"
     }
   ],
   "headers": [
