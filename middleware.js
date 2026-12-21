@@ -1,7 +1,7 @@
 // Vercel Routing Middleware: runs before every matched request, including the
 // static files (llms.txt, agent.json, ...), which no function would otherwise see.
 // It records who came by and then lets the request through untouched.
-import { waitUntil } from '@vercel/functions';
+import { rewrite, waitUntil } from '@vercel/functions';
 import { db } from './lib/db.js';
 import { identify, publicPath } from './lib/agents.js';
 import { clientIp } from './lib/limits.js';
@@ -35,8 +35,13 @@ export function shouldLog(ip, now = Date.now()) {
 }
 
 export default function middleware(request) {
-  if (request.method === 'OPTIONS' || request.method === 'HEAD') return;
   const url = new URL(request.url);
+  logVisit(request, url);
+  return markdownRewrite(request, url);
+}
+
+function logVisit(request, url) {
+  if (request.method === 'OPTIONS' || request.method === 'HEAD') return;
   // Requests to the moderation route stay out of the public sightings and the report.
   if (/^\/(api\/)?admin(\/|$)/.test(url.pathname)) return;
   if (!shouldLog(clientIp(request.headers))) return;
@@ -55,4 +60,14 @@ export default function middleware(request) {
   };
   // Saved after the response goes out, so visitors never wait for the database.
   waitUntil(db.addVisit(visit).catch((e) => console.error('visit log failed', e)));
+}
+
+// The home page and the guide are static HTML files. An agent that asks for Markdown gets
+// a Markdown version from /api/page instead (the other pages convert themselves).
+const STATIC_PAGES = { '/': 'home', '/index.html': 'home', '/guide': 'guide', '/guide.html': 'guide' };
+function markdownRewrite(request, url) {
+  const name = STATIC_PAGES[url.pathname];
+  if (!name || request.method !== 'GET') return undefined;
+  const md = (request.headers.get('accept') || '').includes('text/markdown') || url.searchParams.get('format') === 'md';
+  return md ? rewrite(new URL(`/api/page?name=${name}`, url)) : undefined;
 }

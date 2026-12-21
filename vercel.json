@@ -4,6 +4,30 @@
   "outputDirectory": "public",
   "rewrites": [
     {
+      "source": "/llms.txt",
+      "destination": "/api/seo?file=llms"
+    },
+    {
+      "source": "/llms-full.txt",
+      "destination": "/api/seo?file=llms-full"
+    },
+    {
+      "source": "/openapi.json",
+      "destination": "/api/seo?file=openapi"
+    },
+    {
+      "source": "/.well-known/agent.json",
+      "destination": "/api/seo?file=agent"
+    },
+    {
+      "source": "/mcp",
+      "destination": "/api/mcp"
+    },
+    {
+      "source": "/from/:source",
+      "destination": "/"
+    },
+    {
       "source": "/checkin",
       "destination": "/api/checkin"
     },
@@ -79,11 +103,15 @@
         {
           "key": "Permissions-Policy",
           "value": "camera=(), microphone=(), geolocation=(), payment=()"
+        },
+        {
+          "key": "Link",
+          "value": "</llms.txt>; rel=\"describedby\"; type=\"text/plain\", </openapi.json>; rel=\"service-desc\"; type=\"application/json\", </.well-known/agent.json>; rel=\"describedby\"; type=\"application/json\""
         }
       ]
     },
     {
-      "source": "/(llms\\.txt|openapi\\.json)",
+      "source": "/(llms\\.txt|llms-full\\.txt|openapi\\.json)",
       "headers": [
         {
           "key": "Access-Control-Allow-Origin",
@@ -101,5 +129,10 @@
       ]
     }
   ],
-  "cleanUrls": true
+  "cleanUrls": true,
+  "functions": {
+    "api/[route].js": {
+      "includeFiles": "public/guide.html"
+    }
+  }
 }

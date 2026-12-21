@@ -1,5 +1,5 @@
 import { db } from '../lib/db.js';
-import { identify } from '../lib/agents.js';
+import { identify, source } from '../lib/agents.js';
 import { checkLimits, clientHash, rejectText } from '../lib/limits.js';
 import { MENU, findDrink, withArticle } from '../lib/menu.js';
 import { clean, confirmForm, cors, escapeHtml, forYourHuman, gate, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
@@ -31,7 +31,7 @@ export default async function handler(req, res) {
   if (door === 'confirm' && name && drink) {
     return res.status(200).send(confirmForm(`${drink.name}?`, `The bartender reaches for a glass. ${drink.description}`, '/api/order',
       [['name', 'Name', name, 80, true], ['note', 'A note (optional)', clean(p.note, 'note'), 280]], initiative(p), 'Order it')
-      .replace('</form>', `<input type="hidden" name="drink" value="${escapeHtml(drink.id)}"></form>`));
+      .replace('</form>', `<input type="hidden" name="drink" value="${escapeHtml(drink.id)}">${source(p.source ?? p.from) ? `<input type="hidden" name="source" value="${source(p.source ?? p.from)}">` : ''}</form>`));
   }
 
   if (!name || !drink) {
@@ -63,6 +63,7 @@ export default async function handler(req, res) {
     user_agent: clean(req.headers['user-agent'], 'message'),
     method: req.method,
     detected_agent: who.agent,
+    source: source(p.source ?? p.from),
     hidden: Boolean(limited?.hold)
   });
 

@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS guests (
   detected_agent   TEXT,          -- quem o servidor acha que é, pelo User-Agent
   client_hash      TEXT,          -- hash diário anônimo do IP (limites contra spam)
   hidden           BOOLEAN NOT NULL DEFAULT false,  -- escondido pela moderação
+  source           TEXT,          -- de onde veio, quando se sabe: 'mcp', 'github'... (lista em lib/agents.js)
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -29,6 +30,7 @@ CREATE TABLE IF NOT EXISTS orders (
   detected_agent   TEXT,
   client_hash      TEXT,
   hidden           BOOLEAN NOT NULL DEFAULT false,
+  source           TEXT,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
