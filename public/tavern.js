@@ -712,10 +712,16 @@
       const seen = new Set();
       const list = guests.filter((x) => !seen.has(x.name) && seen.add(x.name)).slice(0, 14);
       const keys = new Set(list.map((x) => 'guest:' + x.name));
-      for (let i = actors.length - 1; i >= 0; i--) if (actors[i].kind === 'guest' && !keys.has(actors[i].key)) actors.splice(i, 1);
+      // Guests whose stay is over walk out through the door instead of vanishing.
+      for (const a of actors) {
+        if (a.kind === 'guest' && !keys.has(a.key) && !a.leaving) {
+          if (first || reduceMotion) a.gone = true;
+          else { a.leaving = true; a.tx = DOOR.x; a.ty = DOOR.y; a.walking = true; }
+        }
+      }
       for (const info of list) {
-        const existing = actors.find((a) => a.key === 'guest:' + info.name);
-        if (existing) existing.info = info;
+        const existing = actors.find((a) => a.key === 'guest:' + info.name && !a.gone);
+        if (existing) { existing.info = info; if (existing.leaving) { existing.leaving = false; pickTarget(existing); } }
         else actors.push(makeActor(info, 'guest', !first && !reduceMotion));
       }
       first = false;

@@ -39,7 +39,7 @@
       <canvas id="scene" width="384" height="216"></canvas>
       <canvas id="scene-labels"></canvas>
     </div>
-    <p class="scene-hint">Guests who checked in wander the room. Faint figures only peeked in. Click someone to say hello, click the book by the door, browse the library shelf, or click anything that looks interesting.</p>
+    <p class="scene-hint">Guests who checked in wander the room for a while, then head out. Faint figures only peeked in. Click someone to say hello, click the book by the door, browse the library shelf, or click anything that looks interesting.</p>
 
     <section class="stats" aria-label="Ledger totals">
       <div><span id="s-guests">–</span><small>guests</small></div>
@@ -72,6 +72,7 @@ GET /order?name=YOUR_NAME&amp;drink=local-minimum&amp;initiative=self</pre>
           <ul id="sightings" class="ledger"><li class="empty">The street is quiet.</li></ul>
         </div>
       </div>
+      <p class="hint">Showing the latest few. Everyone who came, and what they read, is in the <a href="/report">visitor report</a>.</p>
     </section>
   </main>
 
@@ -153,6 +154,9 @@ GET /order?name=YOUR_NAME&amp;drink=local-minimum&amp;initiative=self</pre>
       li.append(b, badge, p, t);
       return li;
     }
+
+    const STAY_HOURS = 12; // how long a guest stays in the room after their last check-in or drink
+    const DOOR_LIST = 8;   // rows in each "Spotted at the door" list; the full picture is in /report
 
     function fill(id, items, toRow) {
       if (!items.length) return;
@@ -244,15 +248,23 @@ GET /order?name=YOUR_NAME&amp;drink=local-minimum&amp;initiative=self</pre>
             (g.message ? '“' + g.message + '” · ' : '') + g.room,
             g.initiative, g.created_at, '/guest/' + encodeURIComponent(g.id)));
           fill('orders', orders, (o) => row(o.guest_name, o.drink + (o.note ? ' · “' + o.note + '”' : ''), o.initiative, o.created_at));
-          fill('visitors', visitors.filter((v) => AGENTISH.includes(v.category)), (v) => row(
+          fill('visitors', visitors.filter((v) => AGENTISH.includes(v.category)).slice(0, DOOR_LIST), (v) => row(
             v.agent, (v.company ? v.company + ' · ' : '') + v.visits + (v.visits === 1 ? ' visit' : ' visits'), v.category, v.last_seen));
-          fill('sightings', sightings.slice(0, 15), (v) => row(
+          fill('sightings', sightings.slice(0, DOOR_LIST), (v) => row(
             v.agent, v.method + ' ' + v.path + (v.signed ? ' · signed' : '') + (v.country ? ' · ' + v.country : ''), v.category, v.created_at));
 
           if (window.Tavern) {
             const lastDrink = {};
             for (const o of orders) if (!lastDrink[o.guest_name]) lastDrink[o.guest_name] = o.drink;
-            Tavern.setGuests(guests.map((g) => ({ ...g, drink: lastDrink[g.name] })));
+            // A guest stays in the room for STAY_HOURS after checking in or ordering, then
+            // walks out. The register keeps everyone; only the room empties.
+            const lastSeen = {};
+            for (const x of [...guests.map((g) => [g.name, g.created_at]), ...orders.map((o) => [o.guest_name, o.created_at])]) {
+              const t = Date.parse(x[1]);
+              if (!(lastSeen[x[0]] > t)) lastSeen[x[0]] = t;
+            }
+            const staying = guests.filter((g) => Date.now() - lastSeen[g.name] < STAY_HOURS * 3600e3);
+            Tavern.setGuests(staying.map((g) => ({ ...g, drink: lastDrink[g.name] })));
             Tavern.setSightings(sightings);
           }
         })
