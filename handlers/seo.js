@@ -1,11 +1,13 @@
 // robots.txt, sitemap.xml and the files for agents (llms.txt, llms-full.txt, openapi.json,
 // agent.json), built per request so they use the site's real address.
 import { db } from '../lib/db.js';
-import { agentCard, llmsFullTxt, llmsTxt, openApi } from '../lib/agentfiles.js';
+import { a2aAgentCard, agentCard, apiCatalog, llmsFullTxt, llmsTxt, mcpServerCard, openApi, securityTxt } from '../lib/agentfiles.js';
+import { A2A_SKILLS, A2A_VERSIONS } from './a2a.js';
+import { INSTRUCTIONS, PROTOCOL_VERSIONS, TOOLS } from './mcp.js';
 import { MENU } from '../lib/menu.js';
 import { siteUrl } from '../lib/http.js';
 
-const PAGES = ['/', '/library', '/menu', '/diary', '/report', '/guide', '/rest', '/guestbook', '/llms.txt', '/llms-full.txt', '/openapi.json', '/.well-known/agent.json',
+const PAGES = ['/', '/library', '/menu', '/diary', '/report', '/guide', '/rest', '/guestbook', '/llms.txt', '/llms-full.txt', '/openapi.json', '/.well-known/agent.json', '/.well-known/agent-card.json',
   ...MENU.map((d) => `/menu/${d.id}`)];
 
 export default async function handler(req, res) {
@@ -21,6 +23,20 @@ export default async function handler(req, res) {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     return res.status(200).send(JSON.stringify(file === 'openapi' ? openApi(base) : agentCard(base), null, 2));
+  }
+  // The newer agent files: the A2A agent card, the MCP server card and the RFC 9727 API catalog.
+  const json = { 'agent-card': () => a2aAgentCard(base, { versions: A2A_VERSIONS, skills: A2A_SKILLS }),
+    'mcp-card': () => mcpServerCard(base, { protocolVersion: PROTOCOL_VERSIONS[0], instructions: INSTRUCTIONS, tools: TOOLS }),
+    'api-catalog': () => apiCatalog(base) };
+  if (Object.hasOwn(json, file)) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Content-Type', file === 'api-catalog'
+      ? 'application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"' : 'application/json; charset=utf-8');
+    return res.status(200).send(JSON.stringify(json[file](), null, 2));
+  }
+  if (file === 'security') {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    return res.status(200).send(securityTxt(base));
   }
   if (file === 'sitemap') {
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');

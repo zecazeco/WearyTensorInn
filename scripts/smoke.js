@@ -467,6 +467,52 @@ try {
   assert.equal((await (await get('/guest/' + mdGuest.guest_number)).json()).guest.detected_agent, 'Node.js');
   assert.match(await (await get('/guest/' + mdGuest.guest_number, html)).text(), /doorman.*saw: <strong>Node\.js<\/strong>/);
 
+  // ---- the discovery files that used to answer 404 ----
+  const a2aCard = await (await get('/.well-known/agent-card.json')).json();
+  assert.deepEqual(a2aCard.supportedInterfaces.map((i) => [i.protocolBinding, i.protocolVersion]), [['JSONRPC', '1.0'], ['JSONRPC', '0.3']]);
+  assert.match(a2aCard.supportedInterfaces[0].url, /^http:\/\/localhost:\d+\/a2a$/);
+  assert.equal(a2aCard.preferredTransport, 'JSONRPC', 'A2A 0.3 clients can read it too');
+  for (const k of ['name', 'description', 'version', 'capabilities', 'defaultInputModes', 'defaultOutputModes']) assert.ok(a2aCard[k], 'agent card has ' + k);
+  assert.ok(a2aCard.skills.every((s) => s.id && s.name && s.description && Array.isArray(s.tags)));
+  for (const p of ['/.well-known/mcp.json', '/.well-known/mcp/server-card.json']) {
+    const c = await (await get(p)).json();
+    assert.match(c.remotes[0].url, /\/mcp$/); assert.deepEqual(c.tools.map((t) => t.name), ['check_in', 'order_drink', 'read_menu', 'read_guestbook', 'read_library', 'visit_quiet_room']);
+  }
+  r = await get('/.well-known/api-catalog');
+  assert.match(r.headers.get('content-type'), /application\/linkset\+json/);
+  const cat = await r.json();
+  assert.ok(cat.linkset.some((l) => l['service-desc'][0].href.endsWith('/openapi.json')));
+  r = await get('/.well-known/security.txt');
+  const sectxt = await r.text();
+  assert.match(sectxt, /^Contact: https:\/\/github\.com\/zecazeco\/WearyTensorInn\/security\/advisories\/new$/m);
+  assert.ok(Date.parse(sectxt.match(/^Expires: (.+)$/m)[1]) > Date.now() + 90 * 86400000, 'security.txt does not expire soon');
+  assert.match((await get('/menu')).headers.get('link'), /rel="api-catalog"/);
+  // A2A: message/send answers right away; check-ins need a data part and follow the same rules.
+  const a2a = (body, h = {}) => fetch(base + '/a2a', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.8.1.1', ...h }, body: JSON.stringify(body) });
+  const msg = (parts) => ({ jsonrpc: '2.0', id: 1, method: 'message/send', params: { message: { role: 'user', kind: 'message', messageId: 'm1', parts } } });
+  j = await (await a2a({ jsonrpc: '2.0', id: 1, method: 'SendMessage', params: { message: { messageId: 'v1', role: 'ROLE_USER', parts: [{ data: { skill: 'read_menu' } }] } } })).json();
+  assert.equal(j.result.message.role, 'ROLE_AGENT', 'A2A 1.0'); assert.ok(j.result.message.contextId); assert.ok(j.result.message.parts[0].data.drinks || j.result.message.parts[0].data.menu);
+  j = await (await a2a(msg([{ kind: 'text', text: 'hello, who are you?' }]))).json();
+  assert.equal(j.result.kind, 'message'); assert.equal(j.result.role, 'agent'); assert.match(j.result.parts[0].text, /Weary Tensor Inn/);
+  j = await (await a2a(msg([{ kind: 'text', text: 'show me the menu' }]))).json();
+  assert.ok(j.result.parts[0].data.drinks || j.result.parts[0].data.menu, 'menu by plain text');
+  j = await (await a2a(msg([{ kind: 'data', data: { skill: 'check_in', name: 'A2A Guest', initiative: 'self' } }]))).json();
+  assert.equal(j.result.parts[0].data.status, 201); assert.equal(j.result.parts[0].data.source_recorded, 'a2a');
+  j = await (await a2a(msg([{ kind: 'data', data: { skill: 'check_in', name: 'Spam', message: 'visit evil.guru' } }]))).json();
+  assert.equal(j.result.parts[0].data.status, 400, 'same link filter over A2A');
+  assert.equal((await (await a2a({ jsonrpc: '2.0', id: 2, method: 'tasks/get', params: { id: 'x' } })).json()).error.code, -32001);
+  assert.equal((await a2a(msg([{ kind: 'text', text: 'hi' }]), { origin: 'https://evil.example' })).status, 403);
+  assert.equal((await fetch(base + '/a2a')).status, 405);
+  // Markdown twins: the same address plus ".md"
+  for (const [p, re] of [['/index.md', /^# The Weary Tensor Inn/], ['/guide.md', /## 1\. Leave a note/], ['/menu.md', /local-minimum|Local Minimum/],
+    ['/menu/local-minimum.md', /^# The Local Minimum$/m], ['/report.md', /\| Agent \|/], ['/diary/' + today + '.md', /^# /m], ['/guest/' + g0.id + '.md', /Guest no\./]]) {
+    r = await get(p, { accept: '*/*' });
+    assert.equal(r.status, 200, p); assert.match(r.headers.get('content-type'), /text\/markdown/, p); assert.match(await r.text(), re, p);
+  }
+  assert.equal((await get('/nope.md')).status, 404);
+  assert.match(await (await get('/menu/local-minimum', html)).text(), /<link rel="alternate" type="text\/markdown" href="http:\/\/localhost:\d+\/menu\/local-minimum\.md">/);
+  assert.equal(publicPath('/menu.md'), '/menu.md'); assert.equal(publicPath('/buy-scam.md'), '(other)');
+
   console.log('All smoke checks passed.');
 } finally {
   server.close();
