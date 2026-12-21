@@ -54,6 +54,10 @@
     {
       "source": "/report",
       "destination": "/api/report"
+    },
+    {
+      "source": "/rest",
+      "destination": "/api/rest"
     }
   ],
   "headers": [

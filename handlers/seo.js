@@ -3,7 +3,7 @@ import { db } from '../lib/db.js';
 import { MENU } from '../lib/menu.js';
 import { siteUrl } from '../lib/http.js';
 
-const PAGES = ['/', '/library', '/menu', '/diary', '/report', '/guide', '/guestbook', '/llms.txt', '/openapi.json', '/.well-known/agent.json',
+const PAGES = ['/', '/library', '/menu', '/diary', '/report', '/guide', '/rest', '/guestbook', '/llms.txt', '/openapi.json', '/.well-known/agent.json',
   ...MENU.map((d) => `/menu/${d.id}`)];
 
 export default async function handler(req, res) {

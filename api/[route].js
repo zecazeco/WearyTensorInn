@@ -12,10 +12,11 @@ import library from '../handlers/library.js';
 import menu from '../handlers/menu.js';
 import order from '../handlers/order.js';
 import report from '../handlers/report.js';
+import rest from '../handlers/rest.js';
 import seo from '../handlers/seo.js';
 import tips from '../handlers/tips.js';
 
-const ROUTES = { admin, checkin, diary, drink, guest, guestbook, library, menu, order, report, seo, tips };
+const ROUTES = { admin, checkin, diary, drink, guest, guestbook, library, menu, order, report, rest, seo, tips };
 
 export default function handler(req, res) {
   const name = req.query?.route;
