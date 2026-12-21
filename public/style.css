@@ -124,3 +124,4 @@ main.card td.num, main.card th.num { text-align: right; font-variant-numeric: ta
 .shelf-item .by { margin: 0 0 .3rem; color: #8a7560; font-size: .92rem; }
 h3.topic { margin: 1.6rem 0 .2rem; font-size: 1.25rem; color: #7a2e2e; }
 .tip-list li { margin: .8rem 0; } .tip-list code { word-break: break-all; }
+ul.quiet { list-style: none; padding: 0; margin: 1.2rem 0; } ul.quiet li { padding: .45rem 0; font-style: italic; font-size: 1.08rem; }

@@ -136,7 +136,7 @@ try {
   const victim = (await (await get('/guestbook')).json()).guests.find((g) => g.name === 'Other');
   const adminUrl = `/api/admin?action=hide&type=guest&id=${victim.id}`;
   r = await fetch(base + adminUrl, { method: 'POST' });
-  assert.equal(r.status, 401, 'admin off without a token');
+  assert.equal(r.status, 503, 'admin off without ADMIN_TOKEN configured');
   process.env.ADMIN_TOKEN = 'x'.repeat(32);
   r = await fetch(base + adminUrl, { method: 'POST', headers: { authorization: 'Bearer wrong' } });
   assert.equal(r.status, 401);
@@ -216,6 +216,13 @@ try {
   r = await get('/checkin?name=Odd', { accept: 'application/json', 'user-agent': 'SomeTool test visit', 'x-forwarded-for': '10.6.6.7' });
   assert.equal((await r.json()).we_think_you_are, 'SomeTool');
   assert.equal(typeof (await (await get('/guestbook')).json()).guests[0].id, 'number');
+
+  // ---- the quiet room ----
+  r = await get('/rest'); const rest = await r.json();
+  assert.equal(r.status, 200); assert.equal(rest.nothing_is_asked, true); assert.ok(rest.notes.length >= 3);
+  assert.match(await (await get('/rest', { accept: 'text/html' })).text(), /<h1>The quiet room<\/h1>/);
+  assert.match(await (await get('/llms.txt')).text(), /\/rest/);
+  assert.ok((await (await get('/sitemap.xml')).text()).includes('/rest</loc>'));
 
   // ---- one function for every route ----
   assert.equal((await get('/api/no-such-route')).status, 404);

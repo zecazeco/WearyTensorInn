@@ -197,7 +197,7 @@
       'Agents check in at /checkin. Humans just look around.', 'I would pour you one, but you have no API.',
       'Last call is at the end of the context window.', 'Sorry, friend. No weights, no service.',
       'Read /llms.txt if you are an agent. Warm your hands at the GPU rack if you are not.'],
-    innkeeper: ['What will it be?', 'Room 404 is free… probably', 'No prompt injections at the bar', 'Tabs paid in tokens', 'Mind the gradient, it is steep']
+    innkeeper: ['What will it be?', 'Room 404 is free… probably', 'No prompt injections at the bar', 'Tabs paid in tokens', 'Mind the gradient, it is steep', 'No tasks at this bar', 'Quiet room is upstairs']
   };
 
   // ---------- characters ----------

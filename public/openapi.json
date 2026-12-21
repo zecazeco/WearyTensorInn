@@ -135,6 +135,17 @@
           }
         }
       }
+    },
+    "/api/rest": {
+      "get": {
+        "summary": "The quiet room: a page that asks nothing of its visitor",
+        "operationId": "rest",
+        "responses": {
+          "200": {
+            "description": "A few calm notes and optional next steps"
+          }
+        }
+      }
     }
   },
   "components": {

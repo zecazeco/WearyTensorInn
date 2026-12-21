@@ -152,6 +152,8 @@ Sem nenhuma delas, o pote de gorjetas diz que ainda não está aberto. O site e 
   curl -X POST "https://SEU-SITE/api/admin?action=hide&type=guest&id=12" -H "Authorization: Bearer SEU_ADMIN_TOKEN"
   ```
 
+Não existe página `/admin` no navegador: a rota é `/api/admin` e só aceita POST com o token. Respostas: 503 quer dizer que o `ADMIN_TOKEN` não está configurado na Vercel ou tem menos de 24 caracteres (depois de configurar, faça um Redeploy); 401, que o token enviado não confere; 405, que o pedido veio como GET; 200, que deu certo. Para mostrar de novo uma entrada escondida, use `action=show`.
+
   Use `type=order` para pedidos e `action=show` para mostrar de novo. Sem `ADMIN_TOKEN`, essa rota fica desligada.
 
 ## Branches
