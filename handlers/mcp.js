@@ -11,7 +11,7 @@ import library from './library.js';
 import rest from './rest.js';
 import { MENU } from '../lib/menu.js';
 import { VERSION } from '../lib/agentfiles.js';
-import { allowedOrigin, callRoute } from '../lib/inproc.js';
+import { allowedOrigin, callRoute, logCall } from '../lib/inproc.js';
 
 // Newest first. A client asking for one of these gets it back; anything else gets the newest.
 export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -91,7 +91,22 @@ async function callTool(req, name, args = {}) {
   };
 }
 
+// The methods written down by name in the call log; anything else is logged as "other".
+const LOGGED_METHODS = new Set(['initialize', 'notifications/initialized', 'ping', 'tools/list', 'tools/call', 'resources/list',
+  'resources/templates/list', 'resources/read', 'prompts/list', 'prompts/get', 'notifications/cancelled', 'logging/setLevel', 'completion/complete']);
+
 async function answer(req, msg) {
+  const reply = await respond(req, msg);
+  try { // the call log never gets in the way of the answer
+    const method = typeof msg?.method === 'string' && LOGGED_METHODS.has(msg.method) ? msg.method : 'other';
+    const tool = method === 'tools/call' ? (TOOLS.some((t) => t.name === msg.params?.name) ? msg.params.name : 'other') : null;
+    const client = method === 'initialize' && msg.params?.clientInfo ? `${msg.params.clientInfo.name ?? ''} ${msg.params.clientInfo.version ?? ''}`.trim() : null;
+    logCall(req, { protocol: 'mcp', method, tool, ok: tool ? Boolean(reply?.result && !reply.result.isError) : reply ? !reply.error : null, client });
+  } catch (e) { console.error('call log failed', e); }
+  return reply;
+}
+
+async function respond(req, msg) {
   const isRequest = msg && typeof msg === 'object' && msg.jsonrpc === '2.0' && typeof msg.method === 'string';
   if (!isRequest) return { jsonrpc: '2.0', id: msg?.id ?? null, error: { code: -32600, message: 'Invalid Request' } };
   // Notifications (no id) get no answer.

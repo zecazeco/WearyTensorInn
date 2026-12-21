@@ -15,7 +15,7 @@ import menu from './menu.js';
 import guestbook from './guestbook.js';
 import library from './library.js';
 import rest from './rest.js';
-import { allowedOrigin, callRoute } from '../lib/inproc.js';
+import { allowedOrigin, callRoute, logCall } from '../lib/inproc.js';
 import { MENU } from '../lib/menu.js';
 import { siteUrl } from '../lib/http.js';
 
@@ -137,6 +137,14 @@ export default async function handler(req, res) {
     return res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Send one JSON-RPC request (no batches).' } });
   }
   const reply = await answer(req, body);
+  try { // the call log never gets in the way of the answer
+    const method = Object.hasOwn(METHODS, body.method) ? body.method : 'other';
+    const data = body.params?.message?.parts?.find?.((p) => partKind(p) === 'data')?.data;
+    const asked = METHODS[method] === 'send' ? (data ? String(data.skill ?? data.action ?? '') : skillFromText(String(body.params?.message?.parts?.filter?.((p) => partKind(p) === 'text').map((p) => p.text).join(' ') ?? ''))) : null;
+    const tool = asked ? (A2A_SKILLS.some((s) => s.id === asked) ? asked : 'other') : null;
+    const ok = tool ? Boolean(reply.result && (reply.result.message?.parts ?? reply.result.parts)?.[0]?.data?.status < 400) : !reply.error;
+    logCall(req, { protocol: 'a2a', method, tool, ok });
+  } catch (e) { console.error('call log failed', e); }
   if (!String(body.method || '').includes('/')) res.setHeader('A2A-Version', '1.0');
   return res.status(200).json(reply);
 }

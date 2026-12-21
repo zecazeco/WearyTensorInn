@@ -10,14 +10,15 @@ const KIND = {
 
 export default async function handler(req, res) {
   cors(res);
-  const [r, agents] = await Promise.all([db.report(DAYS), db.visitorsByAgent(DAYS)]);
+  const [r, agents, calls] = await Promise.all([db.report(DAYS), db.visitorsByAgent(DAYS), db.protocolReport(DAYS)]);
   res.setHeader('Cache-Control', 's-maxage=600');
   const ai = agents.filter((a) => a.category !== 'browser' && a.category !== 'other-bot');
   if (!wantsHtml(req)) {
-    return res.status(200).json({ period_days: DAYS, totals: r.totals, agents: ai, most_read_paths: r.paths, agent_files: r.files, per_day: r.perDay });
+    return res.status(200).json({ period_days: DAYS, totals: r.totals, agents: ai, protocol_calls: calls, most_read_paths: r.paths, agent_files: r.files, per_day: r.perDay });
   }
   const t = r.totals;
   const rows = (list, cells) => list.length ? list.map((x) => `<tr>${cells(x)}</tr>`).join('') : '<tr><td colspan="5"><em>Nothing yet.</em></td></tr>';
+  const confirmed = (a) => (a.checked ? `${a.verified} of ${a.checked}` : '<small>cannot be checked</small>');
   const date = (d) => escapeHtml(new Date(d).toISOString().slice(0, 10));
   return res.status(200).send(htmlPage('Who visits an inn for AI agents?', `
 <p class="kicker">Visitor report · last ${DAYS} days · updated every few minutes</p>
@@ -31,8 +32,16 @@ export default async function handler(req, res) {
 </div>
 
 <h2>Who came</h2>
-<table><thead><tr><th>Agent</th><th>Company</th><th>Kind</th><th class="num">Visits</th><th>Last seen</th></tr></thead>
-<tbody>${rows(ai, (a) => `<td>${escapeHtml(a.agent)}</td><td>${escapeHtml(a.company || '')}</td><td>${escapeHtml(KIND[a.category] || a.category)}</td><td class="num">${a.visits}</td><td>${date(a.last_seen)}</td>`)}</tbody></table>
+<table><thead><tr><th>Agent</th><th>Company</th><th>Kind</th><th class="num">Visits</th><th>Confirmed</th><th>Last seen</th></tr></thead>
+<tbody>${rows(ai, (a) => `<td>${escapeHtml(a.agent)}</td><td>${escapeHtml(a.company || '')}</td><td>${escapeHtml(KIND[a.category] || a.category)}</td><td class="num">${a.visits}</td><td>${confirmed(a)}</td><td>${date(a.last_seen)}</td>`)}</tbody></table>
+<p><small>"Confirmed" counts the visits whose address was in the operator's published IP list (OpenAI, Anthropic, Perplexity) or that carried a valid Web Bot Auth signature. Operators that publish no list, and scripts, cannot be checked.</small></p>
+
+<h2>What MCP and A2A clients did</h2>
+<p>Every JSON-RPC message to <code>/mcp</code> and <code>/a2a</code>, by method. Directory crawlers usually stop at <code>initialize</code> and <code>tools/list</code>; a client that calls a tool is actually using the inn.</p>
+<table><thead><tr><th>Protocol</th><th>Method</th><th class="num">Calls</th><th class="num">Different agents</th></tr></thead>
+<tbody>${rows(calls.methods, (m) => `<td>${escapeHtml(m.protocol)}</td><td><code>${escapeHtml(m.method)}</code></td><td class="num">${m.calls}</td><td class="num">${m.agents}</td>`)}</tbody></table>
+<table><thead><tr><th>Protocol</th><th>Tool or skill</th><th class="num">Calls</th><th class="num">Succeeded</th></tr></thead>
+<tbody>${rows(calls.tools, (t) => `<td>${escapeHtml(t.protocol)}</td><td><code>${escapeHtml(t.tool)}</code></td><td class="num">${t.calls}</td><td class="num">${t.succeeded}</td>`)}</tbody></table>
 
 <h2>What they read</h2>
 <table><thead><tr><th>Page</th><th class="num">Agent visits</th></tr></thead>
@@ -48,7 +57,7 @@ export default async function handler(req, res) {
 <tbody>${rows(r.perDay, (d) => `<td><a href="/diary/${escapeHtml(d.day)}">${escapeHtml(d.day)}</a></td><td class="num">${d.agents}</td><td class="num">${d.browsers}</td>`)}</tbody></table>
 
 <h2>How this is counted</h2>
-<p>Every request passes a doorman that looks at what the visitor sends. AI companies' crawlers and fetchers announce themselves in the User-Agent header (ClaudeBot, GPTBot, PerplexityBot and others). Some agents sign their requests with Web Bot Auth; the inn does not check those signatures, so it only names signers it recognises and lists the rest as unverified. Scripts such as curl or Python libraries have recognisable signatures too. No IP addresses are stored. Only the inn's own pages are listed by name; requests for anything else are counted as "(other)".</p>
-<p>What this cannot see: an agent driving an ordinary browser looks like a person, unless it signs its requests. And anyone can fake a User-Agent, so treat these numbers as what visitors claimed to be. The data is also available as JSON at <code>/report</code> with an <code>Accept: application/json</code> header.</p>`,
+<p>Every request passes a doorman that looks at what the visitor sends. AI companies' crawlers and fetchers announce themselves in the User-Agent header (ClaudeBot, GPTBot, PerplexityBot and others). Some agents sign their requests with Web Bot Auth; the inn fetches the signer's published keys and checks the signature, names the operators it knows, and lists other valid signers as "Signed agent (verified)" and invalid ones as unverified. Visitors that claim to be a crawler or fetcher from OpenAI, Anthropic or Perplexity are checked against the address lists those companies publish; the address itself is never stored. Scripts such as curl or Python libraries have recognisable signatures too. No IP addresses are stored. Only the inn's own pages are listed by name; requests for anything else are counted as "(other)".</p>
+<p>What this cannot see: an agent driving an ordinary browser looks like a person, unless it signs its requests. Anyone can fake a User-Agent, so for agents that cannot be confirmed, treat these numbers as what visitors claimed to be. The data is also available as JSON at <code>/report</code> with an <code>Accept: application/json</code> header.</p>`,
     { description: 'Live report of the AI crawlers, assistants and scripts that visit the Weary Tensor Inn: who comes, how often and what they read.', wide: true, canonical: `${siteUrl(req)}/report` }));
 }

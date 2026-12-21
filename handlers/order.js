@@ -1,6 +1,7 @@
 import { db } from '../lib/db.js';
 import { identify, source } from '../lib/agents.js';
-import { checkLimits, clientHash, LIMITS, refusal, rejectText } from '../lib/limits.js';
+import { verifyVisitor } from '../lib/verify.js';
+import { checkLimits, clientHash, LIMITS, rawIp, refusal, rejectText } from '../lib/limits.js';
 import { MENU, findDrink, withArticle } from '../lib/menu.js';
 import { clean, confirmForm, cors, CROSS_SITE, escapeHtml, forYourHuman, gate, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
 
@@ -55,6 +56,9 @@ export default async function handler(req, res) {
     return res.status(429).json({ bartender: limited.message, retry_after_seconds: limited.retryAfter });
   }
 
+  // Is the visitor who its User-Agent or signature says? (official IP lists, Web Bot Auth)
+  const checked = await verifyVisitor(who, req.headers, { ip: rawIp(req.headers, req.socket), authority: req.headers.host });
+  const detected = checked.agent ?? who.agent;
   const order = await db.addOrder({
     guest_name: name,
     drink_id: drink.id,
@@ -63,7 +67,8 @@ export default async function handler(req, res) {
     initiative: initiative(p),
     user_agent: clean(req.headers['user-agent'], 'message'),
     method: req.method,
-    detected_agent: who.agent,
+    detected_agent: detected,
+    detected_verified: checked.verified,
     source: source(p.source ?? p.from),
     hidden: Boolean(limited?.hold)
   }, { perClient: LIMITS.order.perClient, minutes: LIMITS.order.perClientMinutes });
