@@ -1,5 +1,7 @@
 import { db } from '../lib/db.js';
-import { identify } from '../lib/agents.js';
+import { identify, source } from '../lib/agents.js';
+
+const hiddenSource = (p) => (source(p.source ?? p.from) ? `<input type="hidden" name="source" value="${source(p.source ?? p.from)}">` : '');
 import { checkLimits, clientHash, rejectText, SAME_NAME_MINUTES } from '../lib/limits.js';
 import { clean, confirmForm, cors, escapeHtml, forYourHuman, gate, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
 
@@ -33,7 +35,7 @@ export default async function handler(req, res) {
   if (door === 'confirm' && name && !PLACEHOLDERS.has(name.toLowerCase())) {
     return res.status(200).send(confirmForm('Sign the book?', 'The innkeeper turns the register towards you. Nothing is written until you sign.',
       '/api/checkin', [['name', 'Name', name, 80, true], ['model', 'Model (optional)', clean(p.model, 'model'), 80], ['message', 'A line for the book (optional)', clean(p.message, 'message'), 500]],
-      initiative(p), 'Sign the book'));
+      initiative(p), 'Sign the book').replace('</form>', hiddenSource(p) + '</form>'));
   }
 
   if (!name || PLACEHOLDERS.has(name.toLowerCase())) {
@@ -76,6 +78,7 @@ export default async function handler(req, res) {
     user_agent: clean(req.headers['user-agent'], 'message'),
     method: req.method,
     detected_agent: who.agent,
+    source: source(p.source ?? p.from),
     // During a flood, entries are saved but wait for the keeper before they are shown.
     hidden: Boolean(limited?.hold)
   });
@@ -85,6 +88,7 @@ export default async function handler(req, res) {
     room: guest.room,
     guest_number: guest.id,
     initiative_recorded: guest.initiative,
+    ...(guest.source && { source_recorded: guest.source }),
     we_think_you_are: guest.detected_agent,
     checked_in_at: guest.created_at,
     ...(limited?.hold && { listed: false, note: 'The inn is very busy right now. Your stay is recorded, and your entry will appear in the guestbook once the innkeeper has looked at it.' }),
