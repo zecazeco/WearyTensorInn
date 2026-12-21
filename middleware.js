@@ -15,6 +15,8 @@ export const config = {
 export default function middleware(request) {
   if (request.method === 'OPTIONS' || request.method === 'HEAD') return;
   const url = new URL(request.url);
+  // Requests to the moderation route stay out of the public sightings and the report.
+  if (/^\/(api\/)?admin(\/|$)/.test(url.pathname)) return;
   const who = identify(request.headers, url.pathname);
   const visit = {
     path: url.pathname.slice(0, 200),
