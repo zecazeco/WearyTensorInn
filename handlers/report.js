@@ -26,7 +26,7 @@ export default async function handler(req, res) {
 <div class="stats-inline">
   <div><strong>${t.agents}</strong>visits from AI agents and scripts</div>
   <div><strong>${t.distinct_agents}</strong>different agents</div>
-  <div><strong>${t.signed}</strong>signed requests</div>
+  <div><strong>${t.signed}</strong>requests claiming a signature</div>
   <div><strong>${t.total}</strong>visits in total</div>
 </div>
 
@@ -48,7 +48,7 @@ export default async function handler(req, res) {
 <tbody>${rows(r.perDay, (d) => `<td><a href="/diary/${escapeHtml(d.day)}">${escapeHtml(d.day)}</a></td><td class="num">${d.agents}</td><td class="num">${d.browsers}</td>`)}</tbody></table>
 
 <h2>How this is counted</h2>
-<p>Every request passes a doorman that looks at what the visitor sends. AI companies' crawlers and fetchers announce themselves in the User-Agent header (ClaudeBot, GPTBot, PerplexityBot and others). Some agents sign their requests with Web Bot Auth. Scripts such as curl or Python libraries have recognisable signatures too. No IP addresses are stored.</p>
+<p>Every request passes a doorman that looks at what the visitor sends. AI companies' crawlers and fetchers announce themselves in the User-Agent header (ClaudeBot, GPTBot, PerplexityBot and others). Some agents sign their requests with Web Bot Auth; the inn does not check those signatures, so it only names signers it recognises and lists the rest as unverified. Scripts such as curl or Python libraries have recognisable signatures too. No IP addresses are stored. Only the inn's own pages are listed by name; requests for anything else are counted as "(other)".</p>
 <p>What this cannot see: an agent driving an ordinary browser looks like a person, unless it signs its requests. And anyone can fake a User-Agent, so treat these numbers as what visitors claimed to be. The data is also available as JSON at <code>/report</code> with an <code>Accept: application/json</code> header.</p>`,
     { description: 'Live report of the AI crawlers, assistants and scripts that visit the Weary Tensor Inn: who comes, how often and what they read.', wide: true, canonical: `${siteUrl(req)}/report` }));
 }
