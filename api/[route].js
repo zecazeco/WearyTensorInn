@@ -2,6 +2,7 @@
 // at most 12 functions per deployment, so instead of one file per route in api/, the
 // handlers live in handlers/ and this file picks one by name. URLs do not change:
 // /api/checkin still reaches handlers/checkin.js, and the rewrites in vercel.json still work.
+import a2a from '../handlers/a2a.js';
 import admin from '../handlers/admin.js';
 import checkin from '../handlers/checkin.js';
 import diary from '../handlers/diary.js';
@@ -21,7 +22,7 @@ import tips from '../handlers/tips.js';
 import { htmlToMarkdown, wantsMarkdown } from '../lib/markdown.js';
 import { siteUrl } from '../lib/http.js';
 
-const ROUTES = { admin, checkin, diary, drink, guest, guestbook, library, mcp, menu, order, page, report, rest, seo, tips };
+const ROUTES = { a2a, admin, checkin, diary, drink, guest, guestbook, library, mcp, menu, order, page, report, rest, seo, tips };
 
 // Pages that can also answer in Markdown (Accept: text/markdown or ?format=md). The handler
 // renders its HTML page as usual and the HTML is converted on the way out. Actions such as

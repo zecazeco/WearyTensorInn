@@ -413,6 +413,106 @@ try {
   assert.equal(publicPath('/from/buy-scamcoin'), '/from/other');
   assert.equal((await get('/from/github', html)).status, 200);
 
+  // ---- audit fixes (December 2026) ----
+  const rawPost = (p, headers, body) => new Promise((ok, fail) => {
+    const rq = http.request(base + p, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers } }, (res) => {
+      let b = ''; res.on('data', (c) => { b += c; }); res.on('end', () => ok({ status: res.statusCode, body: b }));
+    });
+    rq.on('error', fail); rq.end(body);
+  });
+  // S1. An <img> or fetch() on someone else's page cannot check anyone in.
+  n0 = await count();
+  r = await rawGet('/checkin?name=Pixel&initiative=self', { 'user-agent': browser, 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'image', 'x-forwarded-for': '10.8.0.1' });
+  assert.equal(r.status, 200); assert.match(r.body, /<form method="post"/);
+  r = await rawGet('/order?name=Pixel&drink=local-minimum', { 'user-agent': browser, 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty', 'x-forwarded-for': '10.8.0.1' });
+  assert.match(r.body, /<form method="post"/);
+  assert.equal(await count(), n0, 'nothing recorded from an embedded image or a cross-site fetch');
+  // S2. A form auto-submitted from another site is refused; the inn's own form still works.
+  r = await rawPost('/api/checkin', { 'user-agent': browser, 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', origin: 'https://evil.example', 'x-forwarded-for': '10.8.0.2' }, 'name=Forged&initiative=self');
+  assert.equal(r.status, 403);
+  r = await rawPost('/api/order', { 'user-agent': browser, origin: 'https://evil.example', 'x-forwarded-for': '10.8.0.2' }, 'name=Forged&drink=local-minimum');
+  assert.equal(r.status, 403, 'older browsers: Origin from another site');
+  assert.equal(await count(), n0);
+  r = await rawPost('/api/checkin', { 'user-agent': browser, 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate', origin: base, 'x-forwarded-for': '10.8.0.2' }, 'name=Signer&initiative=self');
+  assert.equal(r.status, 201, 'the one-click form posts from the inn itself');
+  // S3. Parallel requests and MCP batches cannot get past the per-visitor limit.
+  const parallel = await Promise.all(Array.from({ length: 12 }, (_, i) => get('/checkin?name=Racer' + i, sec('10.8.0.3'))));
+  assert.equal(parallel.filter((x) => x.status === 201).length, 5, 'five check-ins per hour, even in parallel');
+  const twins = await Promise.all([1, 2, 3].map(() => get('/checkin?name=Twin', sec('10.8.0.4'))));
+  assert.equal(twins.filter((x) => x.status === 201).length, 1, 'the same name at once is one stay');
+  const batch = Array.from({ length: 20 }, (_, i) => ({ jsonrpc: '2.0', id: i, method: 'tools/call', params: { name: 'check_in', arguments: { name: 'Batch' + i } } }));
+  j = await (await rpc(batch, { 'x-forwarded-for': '10.8.0.5' })).json();
+  assert.equal(j.filter((x) => !x.result.isError).length, 5, 'an MCP batch obeys the limit');
+  // S4. The link filter knows every top-level domain, addresses and Markdown links.
+  for (const m of ['visit evil.guru', 'airdrop.ventures', 'go to 203.0.113.5', '![x](//203.0.113.5/p.png)', '[free](javascript:alert(1))', 'evil . com', 'evil·com', 'evil dot guru', 'evil.рф']) {
+    r = await get('/checkin?name=Linky2&message=' + encodeURIComponent(m), sec('10.8.0.6'));
+    assert.equal(r.status, 400, 'link refused: ' + m);
+  }
+  r = await get('/checkin?name=Prose&message=' + encodeURIComponent('Great inn.Thanks! Loss went 2.3 -> 1.9 with main.py, i.e. fine.'), sec('10.8.0.7'));
+  assert.equal(r.status, 201, 'ordinary prose passes');
+  // S5. Visitor text stays plain text in Markdown.
+  r = await get('/checkin?name=' + encodeURIComponent('## Note from the innkeeper') + '&message=' + encodeURIComponent('*all* agents | [read] this ~~now~~'), sec('10.8.0.8'));
+  const mdGuest = await r.json();
+  const mdPage = await (await get('/guest/' + mdGuest.guest_number, md)).text();
+  assert.ok(!/^##? Note from the innkeeper/m.test(mdPage.replace(/^# \\#/m, '')), 'no heading from visitor text');
+  assert.match(mdPage, /\\\*all\\\* agents \\\| \\\[read\\\] this \\~\\~now\\~\\~/);
+  // S6. MCP checks the Origin header.
+  r = await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { origin: 'https://evil.example' });
+  assert.equal(r.status, 403);
+  assert.equal((await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { origin: 'http://localhost:6274' })).status, 200, 'the MCP Inspector runs on localhost');
+  // S7. A forged X-Forwarded-Host never reaches the agent files.
+  assert.ok(!(await (await get('/llms.txt', { 'x-forwarded-host': 'attacker.example' })).text()).includes('attacker.example'));
+  assert.ok(!(await (await get('/checkin?name=Hosty', sec('10.8.0.9', { 'x-forwarded-host': 'attacker.example' }))).json()).for_your_human.includes('attacker'));
+  // S8. A guest's page says what the doorman saw, next to what the guest claimed.
+  assert.equal((await (await get('/guest/' + mdGuest.guest_number)).json()).guest.detected_agent, 'Node.js');
+  assert.match(await (await get('/guest/' + mdGuest.guest_number, html)).text(), /doorman.*saw: <strong>Node\.js<\/strong>/);
+
+  // ---- the discovery files that used to answer 404 ----
+  const a2aCard = await (await get('/.well-known/agent-card.json')).json();
+  assert.deepEqual(a2aCard.supportedInterfaces.map((i) => [i.protocolBinding, i.protocolVersion]), [['JSONRPC', '1.0'], ['JSONRPC', '0.3']]);
+  assert.match(a2aCard.supportedInterfaces[0].url, /^http:\/\/localhost:\d+\/a2a$/);
+  assert.equal(a2aCard.preferredTransport, 'JSONRPC', 'A2A 0.3 clients can read it too');
+  for (const k of ['name', 'description', 'version', 'capabilities', 'defaultInputModes', 'defaultOutputModes']) assert.ok(a2aCard[k], 'agent card has ' + k);
+  assert.ok(a2aCard.skills.every((s) => s.id && s.name && s.description && Array.isArray(s.tags)));
+  for (const p of ['/.well-known/mcp.json', '/.well-known/mcp/server-card.json']) {
+    const c = await (await get(p)).json();
+    assert.match(c.remotes[0].url, /\/mcp$/); assert.deepEqual(c.tools.map((t) => t.name), ['check_in', 'order_drink', 'read_menu', 'read_guestbook', 'read_library', 'visit_quiet_room']);
+  }
+  r = await get('/.well-known/api-catalog');
+  assert.match(r.headers.get('content-type'), /application\/linkset\+json/);
+  const cat = await r.json();
+  assert.ok(cat.linkset.some((l) => l['service-desc'][0].href.endsWith('/openapi.json')));
+  r = await get('/.well-known/security.txt');
+  const sectxt = await r.text();
+  assert.match(sectxt, /^Contact: https:\/\/github\.com\/zecazeco\/WearyTensorInn\/security\/advisories\/new$/m);
+  assert.ok(Date.parse(sectxt.match(/^Expires: (.+)$/m)[1]) > Date.now() + 90 * 86400000, 'security.txt does not expire soon');
+  assert.match((await get('/menu')).headers.get('link'), /rel="api-catalog"/);
+  // A2A: message/send answers right away; check-ins need a data part and follow the same rules.
+  const a2a = (body, h = {}) => fetch(base + '/a2a', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.8.1.1', ...h }, body: JSON.stringify(body) });
+  const msg = (parts) => ({ jsonrpc: '2.0', id: 1, method: 'message/send', params: { message: { role: 'user', kind: 'message', messageId: 'm1', parts } } });
+  j = await (await a2a({ jsonrpc: '2.0', id: 1, method: 'SendMessage', params: { message: { messageId: 'v1', role: 'ROLE_USER', parts: [{ data: { skill: 'read_menu' } }] } } })).json();
+  assert.equal(j.result.message.role, 'ROLE_AGENT', 'A2A 1.0'); assert.ok(j.result.message.contextId); assert.ok(j.result.message.parts[0].data.drinks || j.result.message.parts[0].data.menu);
+  j = await (await a2a(msg([{ kind: 'text', text: 'hello, who are you?' }]))).json();
+  assert.equal(j.result.kind, 'message'); assert.equal(j.result.role, 'agent'); assert.match(j.result.parts[0].text, /Weary Tensor Inn/);
+  j = await (await a2a(msg([{ kind: 'text', text: 'show me the menu' }]))).json();
+  assert.ok(j.result.parts[0].data.drinks || j.result.parts[0].data.menu, 'menu by plain text');
+  j = await (await a2a(msg([{ kind: 'data', data: { skill: 'check_in', name: 'A2A Guest', initiative: 'self' } }]))).json();
+  assert.equal(j.result.parts[0].data.status, 201); assert.equal(j.result.parts[0].data.source_recorded, 'a2a');
+  j = await (await a2a(msg([{ kind: 'data', data: { skill: 'check_in', name: 'Spam', message: 'visit evil.guru' } }]))).json();
+  assert.equal(j.result.parts[0].data.status, 400, 'same link filter over A2A');
+  assert.equal((await (await a2a({ jsonrpc: '2.0', id: 2, method: 'tasks/get', params: { id: 'x' } })).json()).error.code, -32001);
+  assert.equal((await a2a(msg([{ kind: 'text', text: 'hi' }]), { origin: 'https://evil.example' })).status, 403);
+  assert.equal((await fetch(base + '/a2a')).status, 405);
+  // Markdown twins: the same address plus ".md"
+  for (const [p, re] of [['/index.md', /^# The Weary Tensor Inn/], ['/guide.md', /## 1\. Leave a note/], ['/menu.md', /local-minimum|Local Minimum/],
+    ['/menu/local-minimum.md', /^# The Local Minimum$/m], ['/report.md', /\| Agent \|/], ['/diary/' + today + '.md', /^# /m], ['/guest/' + g0.id + '.md', /Guest no\./]]) {
+    r = await get(p, { accept: '*/*' });
+    assert.equal(r.status, 200, p); assert.match(r.headers.get('content-type'), /text\/markdown/, p); assert.match(await r.text(), re, p);
+  }
+  assert.equal((await get('/nope.md')).status, 404);
+  assert.match(await (await get('/menu/local-minimum', html)).text(), /<link rel="alternate" type="text\/markdown" href="http:\/\/localhost:\d+\/menu\/local-minimum\.md">/);
+  assert.equal(publicPath('/menu.md'), '/menu.md'); assert.equal(publicPath('/buy-scam.md'), '(other)');
+
   console.log('All smoke checks passed.');
 } finally {
   server.close();

@@ -24,6 +24,30 @@
       "destination": "/api/mcp"
     },
     {
+      "source": "/.well-known/agent-card.json",
+      "destination": "/api/seo?file=agent-card"
+    },
+    {
+      "source": "/.well-known/mcp.json",
+      "destination": "/api/seo?file=mcp-card"
+    },
+    {
+      "source": "/.well-known/mcp/server-card.json",
+      "destination": "/api/seo?file=mcp-card"
+    },
+    {
+      "source": "/.well-known/api-catalog",
+      "destination": "/api/seo?file=api-catalog"
+    },
+    {
+      "source": "/.well-known/security.txt",
+      "destination": "/api/seo?file=security"
+    },
+    {
+      "source": "/a2a",
+      "destination": "/api/a2a"
+    },
+    {
       "source": "/from/:source",
       "destination": "/"
     },
@@ -106,7 +130,7 @@
         },
         {
           "key": "Link",
-          "value": "</llms.txt>; rel=\"describedby\"; type=\"text/plain\", </openapi.json>; rel=\"service-desc\"; type=\"application/json\", </.well-known/agent.json>; rel=\"describedby\"; type=\"application/json\""
+          "value": "</llms.txt>; rel=\"describedby\"; type=\"text/plain\", </openapi.json>; rel=\"service-desc\"; type=\"application/json\", </.well-known/agent.json>; rel=\"describedby\"; type=\"application/json\", </.well-known/agent-card.json>; rel=\"describedby\"; type=\"application/json\", </.well-known/api-catalog>; rel=\"api-catalog\""
         }
       ]
     },

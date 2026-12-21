@@ -64,8 +64,25 @@ function logVisit(request, url) {
 
 // The home page and the guide are static HTML files. An agent that asks for Markdown gets
 // a Markdown version from /api/page instead (the other pages convert themselves).
+// Every page also has a Markdown twin at the same address plus ".md" (/menu.md, /index.md),
+// the convention llms.txt suggests, for tools that cannot send an Accept header.
 const STATIC_PAGES = { '/': 'home', '/index.html': 'home', '/guide': 'guide', '/guide.html': 'guide' };
+export function markdownTwin(pathname) {
+  if (!pathname.endsWith('.md')) return null;
+  const page = pathname === '/index.md' ? '/' : pathname.slice(0, -3);
+  if (STATIC_PAGES[page]) return `/api/page?name=${STATIC_PAGES[page]}`;
+  let m;
+  if (/^\/(menu|library|diary|report|rest|tips)$/.test(page)) return `/api${page}?format=md`;
+  if ((m = page.match(/^\/menu\/([a-z0-9-]{1,60})$/))) return `/api/drink?id=${m[1]}&format=md`;
+  if ((m = page.match(/^\/guest\/(\d{1,10})$/))) return `/api/guest?id=${m[1]}&format=md`;
+  if ((m = page.match(/^\/diary\/(\d{4}-\d{2}-\d{2})$/))) return `/api/diary?date=${m[1]}&format=md`;
+  return null;
+}
+
 function markdownRewrite(request, url) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return undefined;
+  const twin = markdownTwin(url.pathname);
+  if (twin) return rewrite(new URL(twin, url));
   const name = STATIC_PAGES[url.pathname];
   if (!name || request.method !== 'GET') return undefined;
   const md = (request.headers.get('accept') || '').includes('text/markdown') || url.searchParams.get('format') === 'md';

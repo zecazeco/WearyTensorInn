@@ -53,6 +53,10 @@ The official MCP Registry (`registry.modelcontextprotocol.io`) is the catalog ot
 
 Each published version is final: whenever the tools change, bump `version` in `server.json` and run the workflow again.
 
+## Security reports
+
+`/.well-known/security.txt` tells researchers where to report a vulnerability. By default it points at the repository's private vulnerability reporting page, which only works once it is turned on: on GitHub, **Settings → Code security → Private vulnerability reporting → Enable**. To use an address instead, set `SECURITY_CONTACT` (e.g. `mailto:you@example.com`) on Vercel.
+
 ## Branches
 
 - `main`: production
