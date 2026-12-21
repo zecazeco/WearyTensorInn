@@ -11,6 +11,7 @@ import library from './library.js';
 import rest from './rest.js';
 import { MENU } from '../lib/menu.js';
 import { VERSION } from '../lib/agentfiles.js';
+import { siteUrl } from '../lib/http.js';
 
 // Newest first. A client asking for one of these gets it back; anything else gets the newest.
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -64,7 +65,10 @@ function callRoute(route, req, { method = 'GET', query = {}, body } = {}) {
   return new Promise((resolve, reject) => {
     let status = 200;
     const headers = { ...req.headers, accept: 'application/json' };
-    delete headers['content-length'];
+    // The Origin was checked once, for the whole request (see allowedOrigin). Browser markers are
+    // dropped so the website's own rules for browsers (the one-click form, the cross-site
+    // refusal) do not apply a second time to a tool call.
+    for (const h of ['content-length', 'origin', 'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest', 'sec-fetch-user']) delete headers[h];
     const res = {
       setHeader() {}, getHeader() {},
       status(code) { status = code; return res; },
@@ -138,6 +142,22 @@ async function answer(req, msg) {
   }
 }
 
+// The MCP spec asks servers to check the Origin header. Clients that are not browsers send
+// none and are always welcome. A browser page may call the server only from the inn itself,
+// from localhost (the MCP Inspector and other local tools), or from an origin listed in
+// MCP_ALLOWED_ORIGINS (comma separated). Anything else could use a visitor's browser to
+// check in on their behalf.
+function allowedOrigin(req) {
+  const origin = req.headers?.origin;
+  if (!origin) return true;
+  let u;
+  try { u = new URL(origin); } catch { return false; }
+  if (['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) return true;
+  if (u.host === String(req.headers?.host || '') || u.host === new URL(siteUrl(req)).host) return true;
+  const extra = String(process.env.MCP_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
+  return extra.includes(u.origin);
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -150,6 +170,9 @@ export default async function handler(req, res) {
     res.setHeader('Allow', 'POST, OPTIONS');
     return res.status(405).json({ error: 'This is an MCP endpoint (Streamable HTTP). Send JSON-RPC with POST.', guide: '/llms.txt' });
   }
+  if (!allowedOrigin(req)) {
+    return res.status(403).json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Origin not allowed. MCP clients that are not browsers send no Origin header.' } });
+  }
   let body = req.body;
   if (typeof body === 'string' || Buffer.isBuffer(body)) {
     try { body = JSON.parse(String(body)); } catch { return res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
@@ -157,7 +180,12 @@ export default async function handler(req, res) {
   if (body === undefined || body === null) return res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
   const batch = Array.isArray(body);
   const messages = (batch ? body : [body]).slice(0, 20);
-  const replies = (await Promise.all(messages.map((m) => answer(req, m)))).filter(Boolean);
+  // One message at a time: a batch of check-ins is handled like the same requests sent in a row.
+  const replies = [];
+  for (const m of messages) {
+    const r = await answer(req, m);
+    if (r) replies.push(r);
+  }
   // Only notifications or responses: accepted, nothing to say.
   if (!replies.length) return res.status(202).end();
   return res.status(200).json(batch ? replies : replies[0]);

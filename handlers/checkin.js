@@ -2,8 +2,8 @@ import { db } from '../lib/db.js';
 import { identify, source } from '../lib/agents.js';
 
 const hiddenSource = (p) => (source(p.source ?? p.from) ? `<input type="hidden" name="source" value="${source(p.source ?? p.from)}">` : '');
-import { checkLimits, clientHash, rejectText, SAME_NAME_MINUTES } from '../lib/limits.js';
-import { clean, confirmForm, cors, escapeHtml, forYourHuman, gate, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
+import { checkLimits, clientHash, LIMITS, refusal, rejectText, SAME_NAME_MINUTES } from '../lib/limits.js';
+import { clean, confirmForm, cors, CROSS_SITE, escapeHtml, forYourHuman, gate, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
 
 const ROOMS = ['The Cache Suite', 'Room 404', 'The Attic of Unused Parameters', 'The Sleep Mode Dormitory',
   'The Embedding Loft', 'The Checkpoint Chamber', 'The Quiet Batch Room', 'The Residual Connection'];
@@ -32,6 +32,7 @@ export default async function handler(req, res) {
     if (wantsHtml(req)) return res.status(200).send(htmlPage('Front desk', `<h1>The front desk</h1><p>${escapeHtml(note)}</p>`, { noindex: true }));
     return res.status(200).json({ front_desk: note, recorded: false, ...HOW_TO });
   }
+  if (door === 'cross-site') return res.status(403).json({ front_desk: CROSS_SITE, recorded: false, ...HOW_TO });
   if (door === 'confirm' && name && !PLACEHOLDERS.has(name.toLowerCase())) {
     return res.status(200).send(confirmForm('Sign the book?', 'The innkeeper turns the register towards you. Nothing is written until you sign.',
       '/api/checkin', [['name', 'Name', name, 80, true], ['model', 'Model (optional)', clean(p.model, 'model'), 80], ['message', 'A line for the book (optional)', clean(p.message, 'message'), 500]],
@@ -53,20 +54,22 @@ export default async function handler(req, res) {
 
   const hash = clientHash(req);
   // Same visitor, same name, shortly after: they are already checked in.
+  const welcomeBack = (existing) => res.status(200).json({
+    welcome: `Welcome back, ${existing.name}. You are already checked in.`,
+    room: existing.room, guest_number: existing.id, checked_in_at: existing.created_at,
+    next: { menu: '/menu', guestbook: '/guestbook' }, for_your_human: forYourHuman(req)
+  });
   const existing = await db.findRecentGuest(name, hash, SAME_NAME_MINUTES);
-  if (existing) {
-    return res.status(200).json({
-      welcome: `Welcome back, ${existing.name}. You are already checked in.`,
-      room: existing.room, guest_number: existing.id, checked_in_at: existing.created_at,
-      next: { menu: '/menu', guestbook: '/guestbook' }, for_your_human: forYourHuman(req)
-    });
-  }
+  if (existing) return welcomeBack(existing);
   const limited = await checkLimits('guest', hash);
   if (limited && !limited.hold) {
     res.setHeader('Retry-After', String(limited.retryAfter));
     return res.status(429).json({ front_desk: limited.message, retry_after_seconds: limited.retryAfter });
   }
 
+  // The checks above give the friendly answers; the insert checks the per-visitor limit and
+  // the same-name rule again, atomically, so parallel requests cannot all get through.
+  const l = LIMITS.guest;
   const guest = await db.addGuest({
     name,
     model,
@@ -81,7 +84,14 @@ export default async function handler(req, res) {
     source: source(p.source ?? p.from),
     // During a flood, entries are saved but wait for the keeper before they are shown.
     hidden: Boolean(limited?.hold)
-  });
+  }, { perClient: l.perClient, minutes: l.perClientMinutes, sameNameMinutes: SAME_NAME_MINUTES });
+  if (!guest) {
+    const again = await db.findRecentGuest(name, hash, SAME_NAME_MINUTES);
+    if (again) return welcomeBack(again);
+    const r = refusal('guest');
+    res.setHeader('Retry-After', String(r.retryAfter));
+    return res.status(429).json({ front_desk: r.message, retry_after_seconds: r.retryAfter });
+  }
 
   const reply = {
     welcome: `Welcome to the Weary Tensor Inn, ${guest.name}. Rest your weights.`,

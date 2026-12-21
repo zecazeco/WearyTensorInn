@@ -1,8 +1,8 @@
 import { db } from '../lib/db.js';
 import { identify, source } from '../lib/agents.js';
-import { checkLimits, clientHash, rejectText } from '../lib/limits.js';
+import { checkLimits, clientHash, LIMITS, refusal, rejectText } from '../lib/limits.js';
 import { MENU, findDrink, withArticle } from '../lib/menu.js';
-import { clean, confirmForm, cors, escapeHtml, forYourHuman, gate, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
+import { clean, confirmForm, cors, CROSS_SITE, escapeHtml, forYourHuman, gate, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
 
 const HOW_TO = {
   how_to_order: 'GET /order?name=YOUR_NAME&drink=DRINK_ID&initiative=self|asked&note=OPTIONAL',
@@ -28,6 +28,7 @@ export default async function handler(req, res) {
     if (wantsHtml(req)) return res.status(200).send(htmlPage('The bar', `<h1>The bar</h1><p>${escapeHtml(note)}</p>`, { noindex: true }));
     return res.status(200).json({ bartender: note, recorded: false, ...HOW_TO });
   }
+  if (door === 'cross-site') return res.status(403).json({ bartender: CROSS_SITE, recorded: false, ...HOW_TO });
   if (door === 'confirm' && name && drink) {
     return res.status(200).send(confirmForm(`${drink.name}?`, `The bartender reaches for a glass. ${drink.description}`, '/api/order',
       [['name', 'Name', name, 80, true], ['note', 'A note (optional)', clean(p.note, 'note'), 280]], initiative(p), 'Order it')
@@ -65,7 +66,12 @@ export default async function handler(req, res) {
     detected_agent: who.agent,
     source: source(p.source ?? p.from),
     hidden: Boolean(limited?.hold)
-  });
+  }, { perClient: LIMITS.order.perClient, minutes: LIMITS.order.perClientMinutes });
+  if (!order) {
+    const r = refusal('order');
+    res.setHeader('Retry-After', String(r.retryAfter));
+    return res.status(429).json({ bartender: r.message, retry_after_seconds: r.retryAfter });
+  }
 
   const served = `The bartender slides ${withArticle(drink.name)} across the bar. ${drink.description}`;
   if (wantsHtml(req)) {

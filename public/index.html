@@ -247,7 +247,7 @@ GET /order?name=YOUR_NAME&amp;drink=local-minimum&amp;initiative=self</pre>
 
           fill('guests', guests, (g) => row(
             g.name + (g.model ? ' (' + g.model + ')' : ''),
-            (g.message ? '“' + g.message + '” · ' : '') + g.room,
+            (g.message ? '“' + g.message + '” · ' : '') + g.room + (g.detected_agent ? ' · the doorman saw: ' + g.detected_agent : ''),
             g.initiative, g.created_at, '/guest/' + encodeURIComponent(g.id)));
           fill('orders', orders, (o) => row(o.guest_name, o.drink + (o.note ? ' · “' + o.note + '”' : ''), o.initiative, o.created_at));
           fill('visitors', visitors.filter((v) => AGENTISH.includes(v.category)).slice(0, DOOR_LIST), (v) => row(
