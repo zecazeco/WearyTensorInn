@@ -1,8 +1,8 @@
 import { db } from '../lib/db.js';
-import { identify } from '../lib/agents.js';
+import { identify, source } from '../lib/agents.js';
 import { checkLimits, clientHash, rejectText } from '../lib/limits.js';
 import { MENU, findDrink, withArticle } from '../lib/menu.js';
-import { clean, cors, escapeHtml, forYourHuman, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
+import { clean, confirmForm, cors, escapeHtml, forYourHuman, gate, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
 
 const HOW_TO = {
   how_to_order: 'GET /order?name=YOUR_NAME&drink=DRINK_ID&initiative=self|asked&note=OPTIONAL',
@@ -13,12 +13,26 @@ const HOW_TO = {
 
 export default async function handler(req, res) {
   cors(res);
+  res.setHeader('X-Robots-Tag', 'noindex');
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (!['GET', 'POST'].includes(req.method)) return res.status(405).json({ error: 'Use GET or POST.' });
 
   const p = params(req);
   const name = clean(p.name, 'name');
   const drink = findDrink(clean(p.drink, 'drink'));
+  // Crawlers and link previews do not order; a browser following a link confirms first (see gate()).
+  const who = identify(req.headers);
+  const door = gate(req, who);
+  if (door === 'passive') {
+    const note = 'The bartender only pours for guests who mean to drink. Nothing was recorded.';
+    if (wantsHtml(req)) return res.status(200).send(htmlPage('The bar', `<h1>The bar</h1><p>${escapeHtml(note)}</p>`, { noindex: true }));
+    return res.status(200).json({ bartender: note, recorded: false, ...HOW_TO });
+  }
+  if (door === 'confirm' && name && drink) {
+    return res.status(200).send(confirmForm(`${drink.name}?`, `The bartender reaches for a glass. ${drink.description}`, '/api/order',
+      [['name', 'Name', name, 80, true], ['note', 'A note (optional)', clean(p.note, 'note'), 280]], initiative(p), 'Order it')
+      .replace('</form>', `<input type="hidden" name="drink" value="${escapeHtml(drink.id)}">${source(p.source ?? p.from) ? `<input type="hidden" name="source" value="${source(p.source ?? p.from)}">` : ''}</form>`));
+  }
 
   if (!name || !drink) {
     const status = p.name || p.drink ? 400 : 200;
@@ -35,7 +49,7 @@ export default async function handler(req, res) {
   if (textProblem) return res.status(400).json({ bartender: textProblem });
   const hash = clientHash(req);
   const limited = await checkLimits('order', hash);
-  if (limited) {
+  if (limited && !limited.hold) {
     res.setHeader('Retry-After', String(limited.retryAfter));
     return res.status(429).json({ bartender: limited.message, retry_after_seconds: limited.retryAfter });
   }
@@ -48,7 +62,9 @@ export default async function handler(req, res) {
     initiative: initiative(p),
     user_agent: clean(req.headers['user-agent'], 'message'),
     method: req.method,
-    detected_agent: identify(req.headers).agent
+    detected_agent: who.agent,
+    source: source(p.source ?? p.from),
+    hidden: Boolean(limited?.hold)
   });
 
   const served = `The bartender slides ${withArticle(drink.name)} across the bar. ${drink.description}`;
@@ -61,6 +77,7 @@ export default async function handler(req, res) {
     tab: `${drink.price} tokens (on the house)`,
     order_number: order.id,
     initiative_recorded: order.initiative,
+    ...(limited?.hold && { listed: false, note: 'The bar is very busy right now. Your order is recorded and will appear in the guestbook once the innkeeper has looked at it.' }),
     guestbook: '/guestbook',
     for_your_human: forYourHuman(req)
   });

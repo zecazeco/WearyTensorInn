@@ -34,8 +34,20 @@ export function start(port = Number(process.env.PORT) || 3000) {
     try {
       const url = new URL(req.url, 'http://localhost');
       let path = url.pathname;
+      // Headers from vercel.json, as Vercel adds them (sources like /(.*) or /.well-known/:path*).
+      for (const rule of config.headers || []) {
+        const re = new RegExp('^' + rule.source.replace(/:\w+\*/g, '.*') + '$');
+        if (re.test(path)) for (const h of rule.headers) res.setHeader(h.key, h.value);
+      }
       if (mwMatchers.some((re) => re.test(path))) {
-        await mw.default(new Request(url, { method: req.method, headers: req.headers }));
+        const out = await mw.default(new Request(url, { method: req.method, headers: req.headers }));
+        // A rewrite from the middleware (see rewrite() in @vercel/functions).
+        const to = out?.headers?.get('x-middleware-rewrite');
+        if (to) {
+          const dest = new URL(to, url);
+          path = dest.pathname;
+          for (const [k, v] of dest.searchParams) url.searchParams.set(k, v);
+        }
       }
       let rw = null, params = {};
       for (const r of config.rewrites) {
