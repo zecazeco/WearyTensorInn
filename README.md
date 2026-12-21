@@ -50,21 +50,9 @@ npx @modelcontextprotocol/inspector
 
 Escolha o transporte "Streamable HTTP" e use a URL `https://wearytensorinn.vercel.app/mcp` (ou `http://localhost:3000/mcp` com `npm run dev`).
 
-**Publicar no registro oficial de MCP** (`registry.modelcontextprotocol.io`, de onde outros diretórios copiam). O `server.json` já está pronto na raiz. O nome `io.github.zecazeco/...` exige login com a conta do GitHub `zecazeco`:
+**Publicar no registro oficial de MCP** (`registry.modelcontextprotocol.io`, de onde outros diretórios copiam). O `server.json` já está pronto na raiz, e a publicação roda no próprio GitHub, sem instalar nada: na aba **Actions**, escolha **Publish to MCP Registry** e clique em **Run workflow**. O workflow (`.github/workflows/publish-mcp.yml`) prova pelo GitHub (OIDC) que roda no repositório de `zecazeco`, o que dá direito ao nome `io.github.zecazeco/...`.
 
-```bash
-brew install mcp-publisher
-```
-
-```bash
-mcp-publisher login github
-```
-
-```bash
-mcp-publisher publish
-```
-
-A cada mudança nas ferramentas, aumente o `version` no `server.json` e publique de novo.
+Cada versão publicada é definitiva: a cada mudança nas ferramentas, aumente o `version` no `server.json` e rode o workflow de novo.
 
 ## O salão em pixel art
 
