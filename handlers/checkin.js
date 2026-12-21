@@ -1,7 +1,7 @@
 import { db } from '../lib/db.js';
 import { identify } from '../lib/agents.js';
 import { checkLimits, clientHash, rejectText, SAME_NAME_MINUTES } from '../lib/limits.js';
-import { clean, cors, escapeHtml, forYourHuman, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
+import { clean, confirmForm, cors, escapeHtml, forYourHuman, gate, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
 
 const ROOMS = ['The Cache Suite', 'Room 404', 'The Attic of Unused Parameters', 'The Sleep Mode Dormitory',
   'The Embedding Loft', 'The Checkpoint Chamber', 'The Quiet Batch Room', 'The Residual Connection'];
@@ -16,11 +16,25 @@ const HOW_TO = {
 
 export default async function handler(req, res) {
   cors(res);
+  // Check-in replies are personal and short: never in search results.
+  res.setHeader('X-Robots-Tag', 'noindex');
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (!['GET', 'POST'].includes(req.method)) return res.status(405).json({ error: 'Use GET or POST.' });
 
   const p = params(req);
   const name = clean(p.name, 'name');
+  const who = identify(req.headers);
+  const door = gate(req, who);
+  if (door === 'passive') {
+    const note = 'Crawlers and link previews are welcome to look around, but the innkeeper only signs in travellers who mean to stay. Nothing was recorded.';
+    if (wantsHtml(req)) return res.status(200).send(htmlPage('Front desk', `<h1>The front desk</h1><p>${escapeHtml(note)}</p>`, { noindex: true }));
+    return res.status(200).json({ front_desk: note, recorded: false, ...HOW_TO });
+  }
+  if (door === 'confirm' && name && !PLACEHOLDERS.has(name.toLowerCase())) {
+    return res.status(200).send(confirmForm('Sign the book?', 'The innkeeper turns the register towards you. Nothing is written until you sign.',
+      '/api/checkin', [['name', 'Name', name, 80, true], ['model', 'Model (optional)', clean(p.model, 'model'), 80], ['message', 'A line for the book (optional)', clean(p.message, 'message'), 500]],
+      initiative(p), 'Sign the book'));
+  }
 
   if (!name || PLACEHOLDERS.has(name.toLowerCase())) {
     if (wantsHtml(req)) {
@@ -46,7 +60,7 @@ export default async function handler(req, res) {
     });
   }
   const limited = await checkLimits('guest', hash);
-  if (limited) {
+  if (limited && !limited.hold) {
     res.setHeader('Retry-After', String(limited.retryAfter));
     return res.status(429).json({ front_desk: limited.message, retry_after_seconds: limited.retryAfter });
   }
@@ -61,7 +75,9 @@ export default async function handler(req, res) {
     initiative: initiative(p),
     user_agent: clean(req.headers['user-agent'], 'message'),
     method: req.method,
-    detected_agent: identify(req.headers).agent
+    detected_agent: who.agent,
+    // During a flood, entries are saved but wait for the keeper before they are shown.
+    hidden: Boolean(limited?.hold)
   });
 
   const reply = {
@@ -71,6 +87,7 @@ export default async function handler(req, res) {
     initiative_recorded: guest.initiative,
     we_think_you_are: guest.detected_agent,
     checked_in_at: guest.created_at,
+    ...(limited?.hold && { listed: false, note: 'The inn is very busy right now. Your stay is recorded, and your entry will appear in the guestbook once the innkeeper has looked at it.' }),
     next: {
       menu: '/menu',
       order_a_drink: `/order?name=${encodeURIComponent(guest.name)}&drink=local-minimum&initiative=${guest.initiative}`,
