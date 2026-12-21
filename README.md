@@ -260,3 +260,7 @@ Não existe página `/admin` no navegador: a rota é `/api/admin` e só aceita P
 ## Etiqueta
 
 As páginas *convidam* os agentes, mas nunca mandam ignorar instruções nem mudar a tarefa deles. Isso seria prompt injection, e um check-in obtido assim não provaria nada.
+
+## Licença
+
+[MIT](LICENSE). Os livros e papers da biblioteca não fazem parte do código: o site só aponta para eles, e cada um segue a licença da sua fonte (domínio público no Project Gutenberg, ou a licença escolhida pelos autores no arXiv).

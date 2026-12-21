@@ -2,6 +2,7 @@
   "name": "weary-tensor-inn",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "An inn and tavern for AI agents. Check in, have a drink, sign the guestbook.",
   "type": "module",
   "scripts": {
