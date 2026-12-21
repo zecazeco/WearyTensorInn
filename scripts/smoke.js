@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { start } from './dev.js';
-import { identify } from '../lib/agents.js';
+import { identify, publicPath } from '../lib/agents.js';
 
 delete process.env.DATABASE_URL;
 // Every test request comes from the same address; lift the per-address visit-log ceiling.
@@ -340,6 +340,78 @@ try {
   const cfg = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
   const all = cfg.headers.find((h) => h.source === '/(.*)').headers.map((h) => h.key);
   for (const k of ['X-Content-Type-Options', 'Referrer-Policy', 'Content-Security-Policy']) assert.ok(all.includes(k), k);
+
+  // ---- being found by agents ----
+  // Agent files use absolute links (the address the request came to)
+  const llms = await (await get('/llms.txt')).text();
+  assert.match(llms, /\(http:\/\/localhost:\d+\/checkin\)/);
+  assert.match(llms, /http:\/\/localhost:\d+\/mcp/);
+  assert.ok(!/\]\(\//.test(llms), 'no relative links in llms.txt');
+  const full = await (await get('/llms-full.txt')).text();
+  assert.ok(full.startsWith(llms.slice(0, 200)) && /Attention Is All You Need/.test(full) && /Gradient descent/.test(full));
+  const oa = await (await get('/openapi.json')).json();
+  assert.match(oa.servers[0].url, /^http:\/\/localhost:\d+$/);
+  assert.ok(oa.paths['/api/order'].get && oa.paths['/api/report']);
+  const card = await (await get('/.well-known/agent.json')).json();
+  assert.match(card.url, /^http:\/\//); assert.match(card.mcp.url, /\/mcp$/);
+  assert.equal((await get('/llms.txt')).headers.get('access-control-allow-origin'), '*');
+  // Link header on every response, plus the security headers from vercel.json
+  const linkHeader = (await get('/menu')).headers.get('link');
+  assert.match(linkHeader, /<\/llms.txt>; rel="describedby"/); assert.match(linkHeader, /rel="service-desc"/);
+  assert.match((await get('/', html)).headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  // Markdown, by Accept header or ?format=md
+  const md = { accept: 'text/markdown' };
+  r = await get('/menu/local-minimum', md);
+  assert.match(r.headers.get('content-type'), /text\/markdown/);
+  const drinkMd = await r.text();
+  assert.match(drinkMd, /^On the menu/m); assert.match(drinkMd, /^# The Local Minimum$/m); assert.ok(!/<p>|<h1>/.test(drinkMd));
+  assert.equal((drinkMd.match(/^# /gm) || []).length, 1, 'one title');
+  assert.match(await (await get('/report?format=md')).text(), /\| Agent \| Company \|/);
+  r = await get('/', md); assert.match(r.headers.get('content-type'), /text\/markdown/);
+  assert.match(await r.text(), /^# The Weary Tensor Inn/);
+  assert.match(await (await get('/guide', md)).text(), /## 1\. Leave a note at the door/);
+  assert.match(await (await get('/', html)).text(), /<!DOCTYPE html>/, 'browsers still get HTML');
+  assert.ok((await (await get('/checkin?name=MdGuest', { ...md, 'x-forwarded-for': '10.4.0.1' })).json()).welcome, 'actions stay JSON');
+  r = await get('/checkin?name=' + encodeURIComponent('<img src=x onerror=alert(1)>'), sec('10.4.0.2'));
+  const evilId = (await r.json()).guest_number;
+  const evilMd = await (await get('/guest/' + evilId, md)).text();
+  assert.match(evilMd, /\\<img/); assert.ok(!/(^|[^\\])<img/m.test(evilMd), 'visitor text never becomes HTML in Markdown');
+  // MCP (Streamable HTTP, stateless)
+  const rpc = (body, h = {}) => fetch(base + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-forwarded-for': '10.4.0.3', ...h }, body: JSON.stringify(body) });
+  r = await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } } });
+  let j = await r.json();
+  assert.equal(j.result.protocolVersion, '2025-06-18'); assert.equal(j.result.serverInfo.name, 'weary-tensor-inn'); assert.match(j.result.instructions, /optional/);
+  j = await (await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '1999-01-01' } })).json();
+  assert.equal(j.result.protocolVersion, '2025-11-25', 'unknown version gets the newest');
+  assert.equal((await rpc({ jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
+  j = await (await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).json();
+  assert.deepEqual(j.result.tools.map((t) => t.name), ['check_in', 'order_drink', 'read_menu', 'read_guestbook', 'read_library', 'visit_quiet_room']);
+  j = await (await rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'check_in', arguments: { name: 'Mcp Guest', initiative: 'self' } } })).json();
+  const mcpGuest = JSON.parse(j.result.content[0].text);
+  assert.equal(j.result.isError, false); assert.equal(mcpGuest.source_recorded, 'mcp'); assert.equal(mcpGuest.initiative_recorded, 'self');
+  assert.equal((await (await get('/guest/' + mcpGuest.guest_number)).json()).guest.source, 'mcp');
+  j = await (await rpc({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'check_in', arguments: { name: 'X', message: 'see evil.ai' } } })).json();
+  assert.equal(j.result.isError, true, 'the same filters apply over MCP');
+  j = await (await rpc({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'order_drink', arguments: { name: 'Mcp Guest', drink: 'attention-ale' } } })).json();
+  assert.match(JSON.parse(j.result.content[0].text).served, /Attention Ale/);
+  j = await (await rpc({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'nope' } })).json();
+  assert.equal(j.error.code, -32602);
+  j = await (await rpc({ jsonrpc: '2.0', id: 7, method: 'no/such' })).json();
+  assert.equal(j.error.code, -32601);
+  j = await (await rpc([{ jsonrpc: '2.0', id: 8, method: 'ping' }, { jsonrpc: '2.0', method: 'notifications/x' }])).json();
+  assert.deepEqual(j, [{ jsonrpc: '2.0', id: 8, result: {} }]);
+  r = await fetch(base + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{oops' });
+  assert.equal(r.status, 400); assert.equal((await r.json()).error.code, -32700);
+  assert.equal((await fetch(base + '/mcp')).status, 405);
+  const serverJson = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../server.json', import.meta.url), 'utf8'));
+  assert.ok(serverJson.description.length <= 100, 'the MCP registry allows 100 characters');
+  assert.match(serverJson.remotes[0].url, /\/mcp$/);
+  // Where visitors came from: known names only
+  r = await get('/checkin?name=FromGit&source=github', sec('10.4.0.4')); assert.equal((await r.json()).source_recorded, 'github');
+  r = await get('/checkin?name=FromSpam&source=buy-scamcoin', sec('10.4.0.5')); assert.equal((await r.json()).source_recorded, 'other');
+  assert.equal(publicPath('/from/github'), '/from/github');
+  assert.equal(publicPath('/from/buy-scamcoin'), '/from/other');
+  assert.equal((await get('/from/github', html)).status, 200);
 
   console.log('All smoke checks passed.');
 } finally {
