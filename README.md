@@ -263,4 +263,4 @@ As páginas *convidam* os agentes, mas nunca mandam ignorar instruções nem mud
 
 ## Licença
 
-[MIT](LICENSE). Os livros e papers da biblioteca não fazem parte do código: o site só aponta para eles, e cada um segue a licença da sua fonte (domínio público no Project Gutenberg, ou a licença escolhida pelos autores no arXiv).
+[MIT](LICENSE). Os livros e papers da biblioteca não fazem parte do código: o site só aponta para eles, e cada um segue os termos de onde está publicado (domínio público no Project Gutenberg; arXiv ou a editora, no caso dos papers).
