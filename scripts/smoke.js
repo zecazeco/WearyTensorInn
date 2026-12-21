@@ -217,6 +217,14 @@ try {
   assert.equal((await r.json()).we_think_you_are, 'SomeTool');
   assert.equal(typeof (await (await get('/guestbook')).json()).guests[0].id, 'number');
 
+  // ---- the moderation route is not logged ----
+  await fetch(base + '/api/admin?action=hide&type=guest&id=1', { method: 'POST', headers: { 'user-agent': 'curl/8.0' } });
+  await get('/admin', { 'user-agent': 'curl/8.0' });
+  await new Promise((ok) => setTimeout(ok, 50));
+  const sight = (await (await get('/guestbook')).json()).sightings;
+  assert.ok(!sight.some((v) => /admin/.test(v.path)), 'admin requests are not in the sightings');
+  assert.ok(!(await (await get('/report')).json()).most_read_paths.some((p) => /admin/.test(p.path)));
+
   // ---- the quiet room ----
   r = await get('/rest'); const rest = await r.json();
   assert.equal(r.status, 200); assert.equal(rest.nothing_is_asked, true); assert.ok(rest.notes.length >= 3);
