@@ -4,7 +4,8 @@
 import { rewrite, waitUntil } from '@vercel/functions';
 import { db } from './lib/db.js';
 import { identify, publicPath } from './lib/agents.js';
-import { clientIp } from './lib/limits.js';
+import { clientIp, rawIp } from './lib/limits.js';
+import { verifyVisitor } from './lib/verify.js';
 
 export const config = {
   // Node.js runtime: Vercel has deprecated the edge runtime for middleware.
@@ -58,8 +59,10 @@ function logVisit(request, url) {
     referer: (request.headers.get('referer') || '').slice(0, 300) || null,
     country: (request.headers.get('x-vercel-ip-country') || '').slice(0, 2) || null
   };
-  // Saved after the response goes out, so visitors never wait for the database.
-  waitUntil(db.addVisit(visit).catch((e) => console.error('visit log failed', e)));
+  // Checked (official IP lists, Web Bot Auth) and saved after the response goes out, so visitors
+  // never wait. The IP address is only used for the comparison and is not saved.
+  const checked = verifyVisitor(who, request.headers, { ip: rawIp(request.headers), authority: request.headers.get('host') || url.host });
+  waitUntil(checked.then((v) => db.addVisit({ ...visit, ...v })).catch((e) => console.error('visit log failed', e)));
 }
 
 // The home page and the guide are static HTML files. An agent that asks for Markdown gets

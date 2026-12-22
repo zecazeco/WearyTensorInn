@@ -7,6 +7,44 @@ import { identify, publicPath } from '../lib/agents.js';
 delete process.env.DATABASE_URL;
 // Every test request comes from the same address; lift the per-address visit-log ceiling.
 process.env.VISIT_LOG_PER_IP = '100000';
+// No network in tests: the official IP lists and the key directories come from fixtures.
+const { setFetcher } = await import('../lib/verify.js');
+const { generateKeyPairSync, sign: edSign } = await import('node:crypto');
+const keyFor = () => { const { publicKey, privateKey } = generateKeyPairSync('ed25519'); return { jwk: publicKey.export({ format: 'jwk' }), privateKey }; };
+const chatgptKey = keyFor(), otherKey = keyFor();
+const FIXTURES = {
+  'https://openai.com/chatgpt-user.json': JSON.stringify({ creationTime: '2026-12-01T00:00:00Z', prefixes: [{ ipv4Prefix: '203.0.113.0/24' }, { ipv6Prefix: '2001:db8:aa::/48' }] }),
+  'https://openai.com/gptbot.json': JSON.stringify({ prefixes: [{ ipv4Prefix: '198.51.100.0/24' }] }),
+  'https://claude.com/.well-known/sail': `schema = "draft-kelley-webbotauth-sail-00"
+[[prefix_sets]]
+name = "agentic-browser-use"
+exclusive = true
+ipv4_prefixes = [
+  "192.0.2.10",
+  "192.0.2.11",
+]
+ipv6_prefixes = []
+[[prefix_sets]]
+name = "crawling-web-fetch"
+exclusive = false
+ipv4_prefixes = ["192.0.2.128/27"]
+ipv6_prefixes = []
+[[services]]
+name = "Claude-Agent"
+exhaustive = true
+prefix_sets = ["agentic-browser-use"]
+[[services]]
+name = "Claude-User"
+exhaustive = false
+prefix_sets = ["crawling-web-fetch"]
+`,
+  'https://claude.com/crawling/bots.json': JSON.stringify({ prefixes: [{ ipv4Prefix: '192.0.2.128/27' }] }),
+  'https://chatgpt.com/.well-known/http-message-signatures-directory': JSON.stringify({ keys: [chatgptKey.jwk] }),
+  'https://agents.signer-co.org/.well-known/http-message-signatures-directory': JSON.stringify({ keys: [otherKey.jwk] })
+};
+const fetchedUrls = [];
+setFetcher(async (url) => { fetchedUrls.push(url); if (!(url in FIXTURES)) throw new Error('offline'); return FIXTURES[url]; });
+
 const server = await start(0);
 const base = `http://localhost:${server.address().port}`;
 const get = (p, h = {}) => fetch(base + p, { headers: { accept: 'application/json', ...h } });
@@ -254,7 +292,7 @@ try {
   let rep2 = await (await get('/report')).json();
   assert.ok(rep2.agents.every((a) => a.agent.length <= 40 && !/Ignore|AAAA/.test(a.agent)), 'signer text is not published');
   assert.ok(rep2.agents.some((a) => a.agent === 'Signed agent (unverified)'));
-  assert.equal(id(browser, { 'signature-agent': '"https://chatgpt.com"' }).agent, 'ChatGPT Agent');
+  assert.equal(id(browser, { 'signature-agent': '"https://chatgpt.com"' }).agent, 'Signed agent (unverified)', 'claiming chatgpt.com is not enough');
   assert.equal(id('Weird<script>Tool/1.0').agent, 'WeirdscriptTool', 'names from the User-Agent keep safe characters only');
   // 2. Made-up paths are counted as "(other)", never published by name.
   for (let i = 0; i < 3; i++) await get('/buy-SCAMCOIN-now-at-evil.ai');
@@ -512,6 +550,86 @@ try {
   assert.equal((await get('/nope.md')).status, 404);
   assert.match(await (await get('/menu/local-minimum', html)).text(), /<link rel="alternate" type="text\/markdown" href="http:\/\/localhost:\d+\/menu\/local-minimum\.md">/);
   assert.equal(publicPath('/menu.md'), '/menu.md'); assert.equal(publicPath('/buy-scam.md'), '(other)');
+
+  // ---- who is really at the door: official IP lists and Web Bot Auth ----
+  const { jwkThumbprint, directoryUrl, verifyWebBotAuth } = await import('../lib/verify.js');
+  const host = new URL(base).host;
+  // Signs like an agent would (RFC 9421 with the Web Bot Auth profile).
+  const signReq = (key, agentHeader, { label = 'sig1', dict = false, created = Math.floor(Date.now() / 1000), expires = created + 60, authority = host, tamper = false } = {}) => {
+    const comp = dict ? `"signature-agent";key="${label}"` : '"signature-agent"';
+    const params = `("@authority" ${comp});created=${created};expires=${expires};keyid="${jwkThumbprint(key.jwk)}";alg="ed25519";nonce="n${created}";tag="web-bot-auth"`;
+    const agentValue = dict ? `"${agentHeader}"` : `"${agentHeader}"`;
+    const base_ = `"@authority": ${authority}\n${dict ? `"signature-agent";key="${label}"` : '"signature-agent"'}: ${agentValue}\n"@signature-params": ${params}`;
+    let sig = edSign(null, Buffer.from(base_), key.privateKey).toString('base64');
+    if (tamper) sig = (sig[0] === 'A' ? 'B' : 'A') + sig.slice(1);
+    return { 'signature-agent': dict ? `${label}="${agentHeader}"` : `"${agentHeader}"`, 'signature-input': `${label}=${params}`, signature: `${label}=:${sig}:` };
+  };
+  // A ChatGPT fetch from one of OpenAI's addresses is confirmed; from anywhere else it is not.
+  r = await get('/checkin?name=RealFetch', sec('203.0.113.7', { 'user-agent': 'Mozilla/5.0 (compatible; ChatGPT-User/1.0)' }));
+  let ci = await r.json();
+  assert.equal(ci.we_think_you_are, 'ChatGPT (user fetch)'); assert.match(ci.identity_check, /^confirmed: the address is in/);
+  r = await get('/checkin?name=FakeFetch', sec('10.9.0.1', { 'user-agent': 'Mozilla/5.0 (compatible; ChatGPT-User/1.0)' }));
+  assert.match((await r.json()).identity_check, /^not confirmed: the address is not/);
+  r = await get('/checkin?name=V6Fetch', sec('2001:db8:aa::5', { 'user-agent': 'Mozilla/5.0 (compatible; ChatGPT-User/1.0)' }));
+  assert.match((await r.json()).identity_check, /^confirmed/, 'IPv6 prefixes too');
+  r = await get('/checkin?name=Metabot', sec('10.9.0.2', { 'user-agent': 'meta-externalfetcher/1.1' }));
+  assert.match((await r.json()).identity_check, /could not be checked/, 'no published list: not called fake');
+  // Anthropic's sail file is read per service, with bare addresses and prefixes.
+  r = await get('/checkin?name=ClaudeAgent', sec('192.0.2.11', { 'user-agent': 'Mozilla/5.0 Claude-Agent/1.0' }));
+  assert.match((await r.json()).identity_check, /^confirmed/);
+  r = await get('/checkin?name=ClaudeUser', sec('192.0.2.130', { 'user-agent': 'Mozilla/5.0 (compatible; Claude-User/1.0)' }));
+  assert.match((await r.json()).identity_check, /^confirmed/);
+  r = await get('/checkin?name=ClaudeUserWrongSet', sec('192.0.2.10', { 'user-agent': 'Mozilla/5.0 (compatible; Claude-User/1.0)' }));
+  assert.match((await r.json()).identity_check, /^not confirmed/, 'an agentic-browser address is not a Claude-User address');
+  // Visits are checked too; the report counts confirmed visits and never shows the address.
+  await get('/menu', { 'user-agent': 'Mozilla/5.0; compatible; GPTBot/1.2', 'x-forwarded-for': '198.51.100.9' });
+  await settle();
+  const gpt = (await (await get('/report')).json()).agents.find((a) => a.agent === 'GPTBot');
+  assert.ok(gpt.verified >= 1 && gpt.checked > gpt.verified, 'GPTBot: some confirmed, the impostors from other addresses not');
+  assert.ok(!JSON.stringify(await (await get('/guestbook?limit=200')).json()).includes('198.51.100.9'), 'addresses are never published');
+  // Web Bot Auth: a valid signature from chatgpt.com names the ChatGPT agent...
+  r = await get('/checkin?name=SignedAgent', sec('10.9.1.1', { 'user-agent': browser, ...signReq(chatgptKey, 'https://chatgpt.com') }));
+  ci = await r.json();
+  assert.equal(ci.we_think_you_are, 'ChatGPT Agent'); assert.match(ci.identity_check, /Web Bot Auth signature/);
+  assert.equal((await (await get('/guest/' + ci.guest_number)).json()).guest.detected_verified, true);
+  // ...a forged one, or someone else's key under chatgpt.com, does not.
+  r = await get('/checkin?name=ForgedAgent', sec('10.9.1.2', { 'user-agent': browser, ...signReq(chatgptKey, 'https://chatgpt.com', { tamper: true }) }));
+  ci = await r.json(); assert.equal(ci.we_think_you_are, 'Signed agent (unverified)'); assert.match(ci.identity_check, /^not confirmed/);
+  r = await get('/checkin?name=WrongKey', sec('10.9.1.3', { 'user-agent': browser, ...signReq(otherKey, 'https://chatgpt.com') }));
+  assert.equal((await r.json()).we_think_you_are, 'Signed agent (unverified)');
+  // A valid signer the inn does not know is "verified", and its host stays private.
+  await get('/rest', { 'user-agent': browser, 'x-forwarded-for': '10.9.1.4', ...signReq(otherKey, 'https://agents.signer-co.org') });
+  await settle();
+  const rep3 = await (await get('/report')).json();
+  assert.ok(rep3.agents.some((a) => a.agent === 'Signed agent (verified)'));
+  assert.ok(!JSON.stringify(rep3).includes('signer-co') && !JSON.stringify(await (await get('/guestbook?limit=200')).json()).includes('signer-co'), 'the signer host is not published');
+  // The newer dictionary form of Signature-Agent, expiry, and the authority are checked.
+  const h = (o) => new Headers(o);
+  assert.equal((await verifyWebBotAuth(h(signReq(chatgptKey, 'https://chatgpt.com', { dict: true })), host)).ok, true, 'Signature-Agent as a dictionary');
+  assert.equal((await verifyWebBotAuth(h(signReq(chatgptKey, 'https://chatgpt.com', { created: 1000, expires: 1060 })), host)).reason, 'expires');
+  assert.equal((await verifyWebBotAuth(h(signReq(chatgptKey, 'https://chatgpt.com', { authority: 'other.example' })), host)).ok, false, 'signed for another site');
+  // Key directories are only fetched from public https host names.
+  for (const bad of ['"https://127.0.0.1"', '"http://chatgpt.com"', '"https://localhost"', '"https://intranet"', '"https://chatgpt.com:8443"', '"https://a.internal"']) {
+    assert.equal(directoryUrl(bad, 'sig1'), null, 'refused: ' + bad);
+  }
+  assert.equal(directoryUrl('sig1="https://chatgpt.com/keys/jwks.json"', 'sig1').url, 'https://chatgpt.com/keys/jwks.json');
+  assert.ok(fetchedUrls.every((u) => u.startsWith('https://') && !/127\.0|localhost/.test(u)));
+
+  // ---- what MCP and A2A clients did ----
+  await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'secret-client-name', version: '9' } } }, { 'x-forwarded-for': '10.9.2.1' });
+  await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, { 'x-forwarded-for': '10.9.2.1' });
+  await rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'read_menu', arguments: {} } }, { 'x-forwarded-for': '10.9.2.1' });
+  await rpc({ jsonrpc: '2.0', id: 4, method: 'buy/scamcoin' }, { 'x-forwarded-for': '10.9.2.1' });
+  await a2a({ jsonrpc: '2.0', id: 5, method: 'SendMessage', params: { message: { messageId: 'z', role: 'ROLE_USER', parts: [{ data: { skill: 'read_library' } }] } } });
+  await settle();
+  const pc = (await (await get('/report')).json()).protocol_calls;
+  const m = (proto, method) => pc.methods.find((x) => x.protocol === proto && x.method === method)?.calls || 0;
+  assert.ok(m('mcp', 'initialize') >= 1 && m('mcp', 'tools/list') >= 1 && m('mcp', 'tools/call') >= 1 && m('mcp', 'other') >= 1);
+  assert.ok(!pc.methods.some((x) => /scam/.test(x.method)), 'made-up methods are counted as "other"');
+  assert.ok(pc.tools.some((t) => t.protocol === 'mcp' && t.tool === 'read_menu' && t.succeeded >= 1));
+  assert.ok(pc.tools.some((t) => t.protocol === 'a2a' && t.tool === 'read_library'));
+  assert.ok(!JSON.stringify(await (await get('/report')).json()).includes('secret-client-name'), 'clientInfo stays private');
+  assert.match(await (await get('/report', html)).text(), /What MCP and A2A clients did/);
 
   console.log('All smoke checks passed.');
 } finally {
