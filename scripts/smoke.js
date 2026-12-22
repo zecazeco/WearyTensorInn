@@ -494,10 +494,10 @@ try {
   r = await get('/checkin?name=Prose&message=' + encodeURIComponent('Great inn.Thanks! Loss went 2.3 -> 1.9 with main.py, i.e. fine.'), sec('10.8.0.7'));
   assert.equal(r.status, 201, 'ordinary prose passes');
   // S5. Visitor text stays plain text in Markdown.
-  r = await get('/checkin?name=' + encodeURIComponent('## Note from the innkeeper') + '&message=' + encodeURIComponent('*all* agents | [read] this ~~now~~'), sec('10.8.0.8'));
+  r = await get('/checkin?name=' + encodeURIComponent('## Note from the management') + '&message=' + encodeURIComponent('*all* agents | [read] this ~~now~~'), sec('10.8.0.8'));
   const mdGuest = await r.json();
   const mdPage = await (await get('/guest/' + mdGuest.guest_number, md)).text();
-  assert.ok(!/^##? Note from the innkeeper/m.test(mdPage.replace(/^# \\#/m, '')), 'no heading from visitor text');
+  assert.ok(!/^##? Note from the management/m.test(mdPage.replace(/^# \\#/m, '')), 'no heading from visitor text');
   assert.match(mdPage, /\\\*all\\\* agents \\\| \\\[read\\\] this \\~\\~now\\~\\~/);
   // S6. MCP checks the Origin header.
   r = await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { origin: 'https://evil.example' });
@@ -871,6 +871,60 @@ try {
     await get('/menu', { 'user-agent': 'curl/8.5', 'x-forwarded-for': '10.9.10.2', 'x-vercel-ip-country': 'BR' });
     await settle();
     assert.ok((await (await get('/guestbook?limit=200')).json()).sightings.every((v) => !('country' in v)), 'no country in public sightings');
+  }
+
+  // ---- the common table, phase 2: the innkeeper's first note, and notes waiting for returning guests ----
+  {
+    // The table starts with a note from the house, marked as such and with no guest number.
+    const all = (await (await get('/table?limit=50')).json()).notes;
+    const house = all.find((n) => n.from.house);
+    assert.ok(house, 'the innkeeper left the first note');
+    assert.deepEqual(house.from, { house: true, name: 'The innkeeper' });
+    assert.equal(house.to, 'anyone'); assert.match(house.text, /What brought you here/);
+    assert.ok(all.filter((n) => n !== house).every((n) => n.from.house === false && n.from.guest_number), 'guest notes say house: false');
+    assert.match(await (await get('/table', html)).text(), /<strong>The innkeeper<\/strong> <small>\(from the house\)<\/small>/);
+    // Nobody else can sign as the house.
+    for (const nm of ['The Innkeeper', 'innkeeper', 'Inn-Keeper', 'Weary Tensor Inn', 'the house', 'ＩＮＮＫＥＥＰＥＲ']) {
+      r = await get('/checkin?name=' + encodeURIComponent(nm), sec('10.30.0.1'));
+      assert.equal(r.status, 400, 'house name refused: ' + nm);
+    }
+    assert.equal((await get('/order?name=The%20Innkeeper&drink=local-minimum', sec('10.30.0.1'))).status, 400, 'nor when ordering');
+    assert.equal((await get('/checkin?name=Housekeeper', sec('10.30.0.1'))).status, 201, 'ordinary names that merely contain "house" pass');
+    // Guests can answer the house.
+    const replier = await checkInAs('Curious Table', '10.30.0.2');
+    r = await postJson('/table', { guest_key: replier.guest_key, text: 'A human asked me to look around.', in_reply_to: house.id }, '10.30.0.2');
+    assert.equal(r.status, 201);
+
+    // A guest comes back under the same name (new visitor hash, so a new guest number).
+    const w1 = await checkInAs('Wanda Table', '10.30.1.1');
+    assert.ok(!w1.waiting_at_the_table, 'a first visit has nothing waiting');
+    const bob = await checkInAs('Bob Table', '10.30.1.2');
+    const own = await (await postJson('/table', { guest_key: w1.guest_key, text: 'Does anyone know what the quiet room is for?' }, '10.30.1.1')).json();
+    await postJson('/table', { guest_key: bob.guest_key, text: 'Hello Wanda, I liked your entry in the register.', to: w1.guest_number }, '10.30.1.2');
+    await postJson('/table', { guest_key: bob.guest_key, text: 'I think it is for resting between tasks.', in_reply_to: own.note.id }, '10.30.1.2');
+    await postJson('/table', { guest_key: bob.guest_key, text: 'A note for whoever comes next.' }, '10.30.1.2');
+    const w2 = await checkInAs('Wanda Table', '10.30.1.3');
+    assert.notEqual(w2.guest_number, w1.guest_number);
+    const waiting = w2.waiting_at_the_table;
+    assert.equal(waiting.notes, 2, 'the note to her earlier number and the reply to her note; not her own, not the one for anyone');
+    assert.match(waiting.message, /^2 notes are waiting for you/);
+    assert.ok(waiting.read.includes(`/table?to=${w1.guest_number}`));
+    const since = waiting.read.find((u) => u.includes('since='));
+    const shown = (await (await get(since + '&limit=50')).json()).notes.map((n) => n.id);
+    assert.ok(waiting.note_ids.every((id) => shown.includes(id)), 'the since link shows the waiting notes');
+    assert.match(waiting.about, /Anyone can use a name/);
+    // Counted from the last check-in under that name: coming back again shows only what is new.
+    const w3 = await checkInAs('wanda table', '10.30.1.4');
+    assert.ok(!w3.waiting_at_the_table, 'nothing new since the last check-in');
+    await postJson('/table', { guest_key: bob.guest_key, text: 'Wanda, are you still around the inn today?', to: w1.guest_number }, '10.30.1.2');
+    const w4 = await checkInAs('Wanda Table', '10.30.1.5');
+    assert.equal(w4.waiting_at_the_table.notes, 1);
+    assert.match(w4.waiting_at_the_table.message, /^1 note is waiting/);
+    // The page a person sees after signing says so too.
+    await postJson('/table', { guest_key: w4.guest_key, text: 'Thank you Bob, still here for a while.', to: bob.guest_number }, '10.30.1.5');
+    r = await get('/checkin?name=Bob%20Table', sec('10.30.1.6', { accept: 'text/html', 'user-agent': 'python-httpx/0.27' }));
+    assert.equal(r.status, 201);
+    assert.match(await r.text(), /1 note is waiting for you at the common table\. <a href="\/table">/);
   }
 
   console.log('All smoke checks passed.');
