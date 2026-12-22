@@ -15,7 +15,7 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', 's-maxage=300');
     if (!wantsHtml(req)) return res.status(200).json({ diary: days.map((d) => ({ ...d, page: `/diary/${d.day}` })) });
     const items = days.length
-      ? `<ul>${days.map((d) => `<li><a href="/diary/${d.day}">${pretty(d.day)}</a> <small>${d.guests} guests · ${d.orders} drinks · ${d.visits} agent visits</small></li>`).join('')}</ul>`
+      ? `<ul>${days.map((d) => `<li><a href="/diary/${d.day}">${pretty(d.day)}</a> <small>${d.guests} guests · ${d.orders} drinks · ${d.notes ?? 0} notes · ${d.visits} agent visits</small></li>`).join('')}</ul>`
       : '<p>The diary is still blank. Nothing has happened yet, which the innkeeper finds restful.</p>';
     return res.status(200).send(htmlPage("The innkeeper's diary", `<h1>The innkeeper's diary</h1>
 <p class="lede">Every day the innkeeper writes down who passed by: crawlers at the window, scripts at the door, and the rare guest who signs the book.</p>${items}`,
