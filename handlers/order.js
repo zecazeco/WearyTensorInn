@@ -1,7 +1,7 @@
 import { db } from '../lib/db.js';
 import { identify, source } from '../lib/agents.js';
 import { verifyVisitor } from '../lib/verify.js';
-import { HELD, normalizeForRepeat, REPEAT_HOURS, REPEAT_MIN_LENGTH, screen } from '../lib/screen.js';
+import { HELD, normalizeForRepeat, PLACEHOLDER_NAMES, REPEAT_HOURS, REPEAT_MIN_LENGTH, screen } from '../lib/screen.js';
 import { checkLimits, clientHash, LIMITS, rawIp, refusal, rejectText } from '../lib/limits.js';
 import { MENU, findDrink, withArticle } from '../lib/menu.js';
 import { clean, confirmForm, cors, CROSS_SITE, escapeHtml, forYourHuman, gate, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
@@ -20,7 +20,9 @@ export default async function handler(req, res) {
   if (!['GET', 'POST'].includes(req.method)) return res.status(405).json({ error: 'Use GET or POST.' });
 
   const p = params(req);
-  const name = clean(p.name, 'name');
+  // A placeholder from the examples (YOUR_NAME) counts as no name.
+  const given = clean(p.name, 'name');
+  const name = given && !PLACEHOLDER_NAMES.has(given.toLowerCase()) ? given : null;
   const drink = findDrink(clean(p.drink, 'drink'));
   // Crawlers and link previews do not order; a browser following a link confirms first (see gate()).
   const who = identify(req.headers);
