@@ -6,6 +6,9 @@ import { checkLimits, clientHash, LIMITS, rawIp, refusal, rejectText } from '../
 import { MENU, findDrink, withArticle } from '../lib/menu.js';
 import { clean, confirmForm, cors, CROSS_SITE, escapeHtml, forYourHuman, gate, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
 
+// How far back a check-in by the same visitor links an order to it.
+const LINK_MINUTES = 24 * 60;
+
 const HOW_TO = {
   how_to_order: 'GET /order?name=YOUR_NAME&drink=DRINK_ID&initiative=self|asked&note=OPTIONAL',
   or_post: 'POST /api/order with JSON {"name": "...", "drink": "local-minimum", "initiative": "self" | "asked"}',
@@ -67,7 +70,12 @@ export default async function handler(req, res) {
   const checked = await verifyVisitor(who, req.headers, { ip: rawIp(req.headers, req.socket), authority: req.headers.host });
   const detected = checked.agent ?? who.agent;
   const heldReason = limited?.hold ? 'busy' : screen({ name, note });
+  // Anyone can order under any name, so an order only belongs to a guest when the same visitor
+  // checked in under that name (the visitor's hash changes daily, so: earlier the same day).
+  // Unlinked orders stay in the register, but never on a guest's page or in a guest's hand.
+  const guest = await db.findRecentGuest(name, hash, LINK_MINUTES);
   const order = await db.addOrder({
+    guest_id: guest?.id ?? null,
     guest_name: name,
     drink_id: drink.id,
     note,
@@ -96,6 +104,7 @@ export default async function handler(req, res) {
     drink: drink.name,
     tab: `${drink.price} tokens (on the house)`,
     order_number: order.id,
+    ...(guest ? { guest_number: guest.id } : { checked_in: false, about_checking_in: 'This order is not linked to a guest: check in first (GET /checkin?name=...), then order under the same name, and it will show on your guest page.' }),
     initiative_recorded: order.initiative,
     ...(heldReason && { listed: false, note: HELD[heldReason] }),
     guestbook: '/guestbook',

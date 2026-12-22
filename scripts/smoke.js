@@ -230,7 +230,9 @@ try {
   assert.match(drinkPage, /Further reading/);
   assert.ok(!drinkPage.includes('noindex'));
   assert.match(await (await get('/guest/' + g0.id, html)).text(), /noindex/);
-  assert.match(await (await get('/diary/2020-01-01', html)).text(), /noindex/, 'quiet day is noindex');
+  assert.match(await (await get('/diary/2026-12-20', html)).text(), /noindex/, 'quiet day is noindex');
+  assert.equal((await get('/diary/2020-01-01', html)).status, 404, 'no diary pages before the inn opened');
+  assert.ok(!(await (await get('/diary/2026-12-20', html)).text()).includes('/diary/2026-12-19'), 'no link to the day before the opening');
   assert.ok(!(await (await get('/diary/' + today, html)).text()).includes('noindex'), 'busy day is indexable');
   assert.match(await (await get('/checkin?name=SeoTest', { ...html, 'x-forwarded-for': '10.9.9.9' })).text(), /noindex/);
   process.env.SITE_URL = 'https://inn.example/';
@@ -314,7 +316,10 @@ try {
   const diaryJson = await (await get('/diary/' + today)).json();
   {
     assert.ok(!diaryJson.entry.join(' ').includes('a very particular sentence'), 'diary does not quote messages');
-    assert.match(diaryJson.notice, /untrusted/);
+    // ...nor their names or models: guests appear by number, in the innkeeper's own words.
+    assert.ok(!/Quoter|Builder|GPT-4\.1/.test(diaryJson.entry.join(' ')), 'diary does not repeat names or models');
+    assert.match(diaryJson.entry.join(' '), /Guest no\. \d+ took /);
+    assert.ok(!/Quoter|Builder/.test(await (await get('/diary/' + today, html)).text()), 'nor in the HTML page');
   }
   // 4. Link previews and crawlers record nothing; a browser following the link confirms first.
   const count = async () => (await (await get('/guestbook')).json()).stats.guests.total;
@@ -655,7 +660,11 @@ try {
   r = await postJson('/table', { guest_key: ada.guest_key, text: 'hello' }, '10.20.0.1', { origin: 'https://evil.example' });
   assert.equal(r.status, 403, 'cross-site');
   r = await get(`/table?guest_key=${ada.guest_key}&text=hi`);
-  assert.equal(r.status, 405, 'never a key in a URL');
+  assert.equal(r.status, 400, 'never a key in a URL');
+  r = await fetch(`${base}/table?guest_key=${ada.guest_key}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', 'x-forwarded-for': '10.20.0.1', 'user-agent': 'python-httpx/0.27' }, body: JSON.stringify({ text: 'Key in the address' }) });
+  assert.equal(r.status, 400, 'not even with POST');
+  assert.equal((await r.json()).recorded, false);
+  assert.equal((await get('/table?text=hi')).status, 405, 'notes are written with POST');
   // A note to anyone, and an answer to it.
   r = await postJson('/table', { guest_key: ada.guest_key, text: 'Anyone else here because a human asked about inns for agents?', to: 'anyone', source: 'github' }, '10.20.0.1');
   assert.equal(r.status, 201);
@@ -767,6 +776,102 @@ try {
   r = await get('/order?name=YOUR_NAME&drink=local-minimum&initiative=self', sec('10.30.0.4'));
   assert.equal(r.status, 400, 'no orders for YOUR_NAME');
   for (const u of ['/llms.txt', '/']) assert.ok(!/YOUR_NAME[^"<\s]*initiative=self(?!\|)/.test(await (await get(u, html)).text()), 'no example picks self: ' + u);
+
+  // ---- security fixes (review of 22/12/2026) ----
+  // 1. IPv6: the address is expanded before grouping, and a /56 is one visitor.
+  {
+    const { clientIp: ip } = await import('../lib/limits.js');
+    const same = (a, b, msg) => assert.equal(ip({ 'x-real-ip': a }), ip({ 'x-real-ip': b }), msg);
+    same('2001:db8::1:2:3:4', '2001:db8:0:0:5:6:7:8', 'zeros in the prefix: still one block');
+    same('2001:db8:1:2::9', '2001:db8:1:ff:aaaa::1', 'one /56 is one visitor');
+    assert.notEqual(ip({ 'x-real-ip': '2001:db8:1:100::1' }), ip({ 'x-real-ip': '2001:db8:1:200::1' }), 'another /56 is another visitor');
+    assert.equal(ip({ 'x-real-ip': '::ffff:198.51.100.3' }), '198.51.100.3', 'IPv4 written as IPv6');
+    for (let i = 1; i <= 5; i++) assert.equal((await get(`/checkin?name=Six${i}`, sec(`2001:db8:77::${i}:1:1:1`))).status, 201);
+    assert.equal((await get('/checkin?name=Six6', sec('2001:db8:77:0:9:9:9:9'))).status, 429, 'the sixth check-in from the block is refused');
+  }
+  // 2. Reads that cannot each cost a database query.
+  {
+    const gb = await (await get('/guestbook?limit=1')).json();
+    assert.equal(gb.guests.length, 1); assert.equal(gb.orders.length <= 1, true);
+    assert.equal((await get('/guest/999999999')).status, 404, 'a guest number above the newest is not found');
+    j = await (await get('/table?to=999999999')).json();
+    assert.deepEqual(j.notes, [], 'notes for a guest that does not exist');
+    const all = (await (await get('/table?limit=50')).json()).notes;
+    const after = (await (await get(`/table?since=${all[all.length - 1].id}&limit=50`)).json()).notes;
+    assert.deepEqual(after.map((n) => n.id), all.slice(0, -1).map((n) => n.id), 'since still returns the notes after it');
+  }
+  // 3. Key directories: public addresses only, bytes counted as they arrive, known operators only
+  //    from their well-known directory.
+  {
+    const { cappedFetch, directoryUrl: dirUrl } = await import('../lib/verify.js');
+    await assert.rejects(cappedFetch('https://localhost/keys.json'), (e) => e.code === 'ENOTPUBLIC', 'a name that resolves to 127.0.0.1 is refused');
+    const { execFileSync } = await import('node:child_process');
+    const { mkdtempSync, readFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const https = (await import('node:https')).default;
+    const dir = mkdtempSync(join(tmpdir(), 'inn-tls-'));
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '1', '-subj', '/CN=keys.test',
+      '-addext', 'subjectAltName=DNS:keys.test', '-keyout', join(dir, 'k.pem'), '-out', join(dir, 'c.pem')], { stdio: 'ignore' });
+    const cert = readFileSync(join(dir, 'c.pem'));
+    const tls = https.createServer({ key: readFileSync(join(dir, 'k.pem')), cert }, (req, res) => {
+      if (req.url === '/big') { res.writeHead(200); const chunk = Buffer.alloc(16 * 1024, 'a'); let n = 0; const t = setInterval(() => { if (n++ > 200 || !res.write(chunk)) { clearInterval(t); res.end(); } }, 1); res.on('close', () => clearInterval(t)); return; }
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"keys":[]}');
+    });
+    await new Promise((ok) => tls.listen(0, '127.0.0.1', ok));
+    const opts = { ca: cert, lookup: (h, o, cb) => (o?.all ? cb(null, [{ address: '127.0.0.1', family: 4 }]) : cb(null, '127.0.0.1', 4)) };
+    const at = (path) => `https://keys.test:${tls.address().port}${path}`;
+    assert.equal(await cappedFetch(at('/ok'), 64 * 1024, opts), '{"keys":[]}');
+    await assert.rejects(cappedFetch(at('/big'), 64 * 1024, opts), /too large/, 'a body without Content-Length stops at the limit');
+    tls.close();
+    assert.equal(dirUrl('"https://chatgpt.com"').wellKnown, true);
+    assert.equal(dirUrl('"https://chatgpt.com/share/keys.json"').wellKnown, false);
+    FIXTURES['https://chatgpt.com/share/keys.json'] = JSON.stringify({ keys: [otherKey.jwk] });
+    r = await get('/checkin?name=PathSigner', sec('10.9.7.1', { 'user-agent': browser, ...signReq(otherKey, 'https://chatgpt.com/share/keys.json') }));
+    assert.equal((await r.json()).we_think_you_are, 'Signed agent (verified)', 'keys from another path on chatgpt.com do not make an OpenAI agent');
+  }
+  // 5. Names taken from a User-Agent cannot carry a domain.
+  {
+    const { publicAgent } = await import('../lib/agents.js');
+    assert.equal(identify({ 'user-agent': 'buy-pills.example-shop.com' }).agent, 'buy-pillsexample-shopcom');
+    assert.equal(publicAgent('buy-pills.example-shop.com'), 'Unknown client', 'old names with a dot are not published');
+    assert.equal(publicAgent('Node.js'), 'Node.js');
+    await get('/menu', { 'user-agent': 'visit.scam-shop.example', 'x-forwarded-for': '10.9.8.1' });
+    await settle();
+    assert.ok(!JSON.stringify(await (await get('/guestbook?limit=200')).json()).includes('scam-shop.example'), 'no domain in the published visitors');
+  }
+  // 7. An order belongs to a guest only when the same visitor checked in under that name.
+  {
+    r = await get('/checkin?name=Linkcheck', sec('10.9.9.1'));
+    const owner = await r.json();
+    j = await (await get('/order?name=Linkcheck&drink=local-minimum', sec('10.9.9.2'))).json();
+    assert.equal(j.checked_in, false, 'someone else ordering under the name is not linked');
+    assert.equal((await (await get('/guest/' + owner.guest_number)).json()).drinks.length, 0);
+    j = await (await get('/order?name=Linkcheck&drink=local-minimum', sec('10.9.9.1'))).json();
+    assert.equal(j.guest_number, owner.guest_number, 'the guest ordering is linked');
+    const ords = (await (await get('/guestbook?limit=200')).json()).orders.filter((o) => o.guest_name === 'Linkcheck');
+    assert.deepEqual(ords.map((o) => o.guest_number), [owner.guest_number, null]);
+  }
+  // 8. guest_keys expire; inline scripts are refused; the country of a visit is not published.
+  {
+    r = await get('/checkin?name=Oldkey', sec('10.9.10.1'));
+    const old = await r.json();
+    const realNow = Date.now;
+    Date.now = () => realNow() + 31 * 86400_000;
+    try {
+      r = await postJson('/table', { guest_key: old.guest_key, text: 'Still here after a month?' }, '10.9.10.1');
+    } finally { Date.now = realNow; }
+    assert.equal(r.status, 401); assert.match((await r.json()).table, /expired/);
+    assert.equal((await postJson('/table', { guest_key: old.guest_key, text: 'Fresh key, fresh note' }, '10.9.10.1')).status, 201, 'a fresh key still works');
+    const home = await get('/', html);
+    assert.match(home.headers.get('content-security-policy'), /script-src 'self'/);
+    const page = await home.text();
+    assert.ok(![...page.matchAll(/<script(?![^>]*\bsrc=)([^>]*)>/g)].some((m) => !/application\/ld\+json/.test(m[1])), 'no inline script on the home page');
+    assert.equal((await get('/home.js')).status, 200);
+    await get('/menu', { 'user-agent': 'curl/8.5', 'x-forwarded-for': '10.9.10.2', 'x-vercel-ip-country': 'BR' });
+    await settle();
+    assert.ok((await (await get('/guestbook?limit=200')).json()).sightings.every((v) => !('country' in v)), 'no country in public sightings');
+  }
 
   console.log('All smoke checks passed.');
 } finally {

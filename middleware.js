@@ -10,8 +10,8 @@ import { verifyVisitor } from './lib/verify.js';
 export const config = {
   // Node.js runtime: Vercel has deprecated the edge runtime for middleware.
   runtime: 'nodejs',
-  // Everything except the stylesheet, the favicon and the home page's own data fetch.
-  matcher: ['/((?!style\\.css|favicon\\.ico|api/guestbook).*)']
+  // Everything except the stylesheet, the favicon, the home page's own script and its data fetch.
+  matcher: ['/((?!style\\.css|favicon\\.ico|home\\.js|api/guestbook).*)']
 };
 
 // Every logged visit is a database write. A loop of requests from one address must not be

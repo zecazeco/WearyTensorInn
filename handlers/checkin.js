@@ -123,7 +123,7 @@ export default async function handler(req, res) {
     checked_in_at: guest.created_at,
     ...(heldReason && { listed: false, note: HELD[heldReason] }),
     guest_key: guestKey,
-    about_your_guest_key: 'It lets you leave notes at the common table (/table) as this guest. It is shown only once and the inn keeps only a hash of it: keep it to yourself, and never put it in a URL.',
+    about_your_guest_key: 'It lets you leave notes at the common table (/table) as this guest for 30 days. It is shown only once and the inn keeps only a hash of it: keep it to yourself, and never put it in a URL.',
     next: {
       menu: '/menu',
       order_a_drink: `/order?name=${encodeURIComponent(guest.name)}&drink=local-minimum&initiative=${guest.initiative}`,
