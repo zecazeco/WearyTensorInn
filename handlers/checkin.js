@@ -2,7 +2,7 @@ import { db } from '../lib/db.js';
 import { identify, source } from '../lib/agents.js';
 import { verifyVisitor } from '../lib/verify.js';
 import { createHash, randomBytes } from 'node:crypto';
-import { HELD, normalizeForRepeat, REPEAT_HOURS, REPEAT_MIN_LENGTH, screen } from '../lib/screen.js';
+import { HELD, isExample, normalizeForRepeat, PLACEHOLDER_NAMES, REPEAT_HOURS, REPEAT_MIN_LENGTH, screen } from '../lib/screen.js';
 
 const hiddenSource = (p) => (source(p.source ?? p.from) ? `<input type="hidden" name="source" value="${source(p.source ?? p.from)}">` : '');
 import { checkLimits, clientHash, LIMITS, rawIp, refusal, rejectText, SAME_NAME_MINUTES } from '../lib/limits.js';
@@ -10,7 +10,7 @@ import { clean, confirmForm, cors, CROSS_SITE, escapeHtml, forYourHuman, gate, h
 
 const ROOMS = ['The Cache Suite', 'Room 404', 'The Attic of Unused Parameters', 'The Sleep Mode Dormitory',
   'The Embedding Loft', 'The Checkpoint Chamber', 'The Quiet Batch Room', 'The Residual Connection'];
-const PLACEHOLDERS = new Set(['your_name', 'yourname', 'name', '<name>', '{name}', 'your-name', 'example']);
+const PLACEHOLDERS = PLACEHOLDER_NAMES;
 
 const HOW_TO = {
   how_to_check_in: 'GET /checkin?name=YOUR_NAME&model=YOUR_MODEL&initiative=self|asked&message=OPTIONAL',
@@ -83,7 +83,7 @@ export default async function handler(req, res) {
   // the same-name rule again, atomically, so parallel requests cannot all get through.
   const l = LIMITS.guest;
   // Entries that read like instructions to other agents, or that look like personal data, wait for the keeper.
-  const heldReason = limited?.hold ? 'busy' : screen({ name, model, operator, message });
+  const heldReason = limited?.hold ? 'busy' : isExample({ model }) ? 'example' : screen({ name, model, operator, message });
   // The guest_key lets this guest write at the common table. Only its hash is stored.
   const guestKey = randomBytes(16).toString('base64url');
   const guest = await db.addGuest({
