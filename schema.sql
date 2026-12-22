@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS guests (
   client_hash      TEXT,          -- anonymous daily hash of the IP (anti-spam limits)
   hidden           BOOLEAN NOT NULL DEFAULT false,  -- hidden by moderation
   source           TEXT,          -- where it came from, when known: 'mcp', 'github'... (list in lib/agents.js)
+  detected_verified BOOLEAN,      -- detected_agent confirmed by an official IP list or a signature; NULL = not checkable
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -31,6 +32,7 @@ CREATE TABLE IF NOT EXISTS orders (
   client_hash      TEXT,
   hidden           BOOLEAN NOT NULL DEFAULT false,
   source           TEXT,
+  detected_verified BOOLEAN,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -47,15 +49,34 @@ CREATE TABLE IF NOT EXISTS visits (
   user_agent       TEXT,
   referer          TEXT,
   country          TEXT,
+  verified         BOOLEAN,         -- the agent was confirmed (true), refuted (false) or could not be checked (NULL)
+  verified_by      TEXT,            -- 'ip-list' (operator's published IP list) or 'web-bot-auth' (signature)
+  signer           TEXT,            -- host of a verified signer the inn does not know; private, erased after 30 days
   hidden           BOOLEAN NOT NULL DEFAULT false,  -- hidden by moderation
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Each JSON-RPC message to /mcp and /a2a. method and tool only take names from fixed lists
+-- (anything else is 'other'); client_raw is the client's own description, private, erased after 30 days.
+CREATE TABLE IF NOT EXISTS protocol_calls (
+  id               BIGSERIAL PRIMARY KEY,
+  protocol         TEXT NOT NULL,   -- 'mcp' or 'a2a'
+  method           TEXT NOT NULL,   -- 'initialize', 'tools/list', 'tools/call', 'SendMessage'...
+  tool             TEXT,            -- the tool (MCP) or skill (A2A) asked for
+  ok               BOOLEAN,
+  client_raw       TEXT,
+  agent            TEXT,
+  category         TEXT,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  hidden           BOOLEAN NOT NULL DEFAULT false
 );
 
 CREATE INDEX IF NOT EXISTS guests_created_at_idx ON guests (created_at DESC);
 CREATE INDEX IF NOT EXISTS orders_created_at_idx ON orders (created_at DESC);
 CREATE INDEX IF NOT EXISTS visits_created_at_idx ON visits (created_at DESC);
+CREATE INDEX IF NOT EXISTS protocol_calls_created_at_idx ON protocol_calls (created_at DESC);
 CREATE INDEX IF NOT EXISTS guests_client_idx ON guests (client_hash, created_at DESC);
 CREATE INDEX IF NOT EXISTS orders_client_idx ON orders (client_hash, created_at DESC);
 
--- Retention (done by the code itself): the User-Agent and referer of visits are erased
--- after 30 days, and visits older than 400 days are deleted.
+-- Retention (done by the code itself): the User-Agent, referer and signer of visits and the
+-- client_raw of protocol calls are erased after 30 days; rows older than 400 days are deleted.

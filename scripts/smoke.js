@@ -7,6 +7,44 @@ import { identify, publicPath } from '../lib/agents.js';
 delete process.env.DATABASE_URL;
 // Every test request comes from the same address; lift the per-address visit-log ceiling.
 process.env.VISIT_LOG_PER_IP = '100000';
+// No network in tests: the official IP lists and the key directories come from fixtures.
+const { setFetcher } = await import('../lib/verify.js');
+const { generateKeyPairSync, sign: edSign } = await import('node:crypto');
+const keyFor = () => { const { publicKey, privateKey } = generateKeyPairSync('ed25519'); return { jwk: publicKey.export({ format: 'jwk' }), privateKey }; };
+const chatgptKey = keyFor(), otherKey = keyFor();
+const FIXTURES = {
+  'https://openai.com/chatgpt-user.json': JSON.stringify({ creationTime: '2026-12-01T00:00:00Z', prefixes: [{ ipv4Prefix: '203.0.113.0/24' }, { ipv6Prefix: '2001:db8:aa::/48' }] }),
+  'https://openai.com/gptbot.json': JSON.stringify({ prefixes: [{ ipv4Prefix: '198.51.100.0/24' }] }),
+  'https://claude.com/.well-known/sail': `schema = "draft-kelley-webbotauth-sail-00"
+[[prefix_sets]]
+name = "agentic-browser-use"
+exclusive = true
+ipv4_prefixes = [
+  "192.0.2.10",
+  "192.0.2.11",
+]
+ipv6_prefixes = []
+[[prefix_sets]]
+name = "crawling-web-fetch"
+exclusive = false
+ipv4_prefixes = ["192.0.2.128/27"]
+ipv6_prefixes = []
+[[services]]
+name = "Claude-Agent"
+exhaustive = true
+prefix_sets = ["agentic-browser-use"]
+[[services]]
+name = "Claude-User"
+exhaustive = false
+prefix_sets = ["crawling-web-fetch"]
+`,
+  'https://claude.com/crawling/bots.json': JSON.stringify({ prefixes: [{ ipv4Prefix: '192.0.2.128/27' }] }),
+  'https://chatgpt.com/.well-known/http-message-signatures-directory': JSON.stringify({ keys: [chatgptKey.jwk] }),
+  'https://agents.signer-co.org/.well-known/http-message-signatures-directory': JSON.stringify({ keys: [otherKey.jwk] })
+};
+const fetchedUrls = [];
+setFetcher(async (url) => { fetchedUrls.push(url); if (!(url in FIXTURES)) throw new Error('offline'); return FIXTURES[url]; });
+
 const server = await start(0);
 const base = `http://localhost:${server.address().port}`;
 const get = (p, h = {}) => fetch(base + p, { headers: { accept: 'application/json', ...h } });
@@ -254,7 +292,7 @@ try {
   let rep2 = await (await get('/report')).json();
   assert.ok(rep2.agents.every((a) => a.agent.length <= 40 && !/Ignore|AAAA/.test(a.agent)), 'signer text is not published');
   assert.ok(rep2.agents.some((a) => a.agent === 'Signed agent (unverified)'));
-  assert.equal(id(browser, { 'signature-agent': '"https://chatgpt.com"' }).agent, 'ChatGPT Agent');
+  assert.equal(id(browser, { 'signature-agent': '"https://chatgpt.com"' }).agent, 'Signed agent (unverified)', 'claiming chatgpt.com is not enough');
   assert.equal(id('Weird<script>Tool/1.0').agent, 'WeirdscriptTool', 'names from the User-Agent keep safe characters only');
   // 2. Made-up paths are counted as "(other)", never published by name.
   for (let i = 0; i < 3; i++) await get('/buy-SCAMCOIN-now-at-evil.ai');
@@ -412,6 +450,186 @@ try {
   assert.equal(publicPath('/from/github'), '/from/github');
   assert.equal(publicPath('/from/buy-scamcoin'), '/from/other');
   assert.equal((await get('/from/github', html)).status, 200);
+
+  // ---- audit fixes (December 2026) ----
+  const rawPost = (p, headers, body) => new Promise((ok, fail) => {
+    const rq = http.request(base + p, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers } }, (res) => {
+      let b = ''; res.on('data', (c) => { b += c; }); res.on('end', () => ok({ status: res.statusCode, body: b }));
+    });
+    rq.on('error', fail); rq.end(body);
+  });
+  // S1. An <img> or fetch() on someone else's page cannot check anyone in.
+  n0 = await count();
+  r = await rawGet('/checkin?name=Pixel&initiative=self', { 'user-agent': browser, 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'image', 'x-forwarded-for': '10.8.0.1' });
+  assert.equal(r.status, 200); assert.match(r.body, /<form method="post"/);
+  r = await rawGet('/order?name=Pixel&drink=local-minimum', { 'user-agent': browser, 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty', 'x-forwarded-for': '10.8.0.1' });
+  assert.match(r.body, /<form method="post"/);
+  assert.equal(await count(), n0, 'nothing recorded from an embedded image or a cross-site fetch');
+  // S2. A form auto-submitted from another site is refused; the inn's own form still works.
+  r = await rawPost('/api/checkin', { 'user-agent': browser, 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', origin: 'https://evil.example', 'x-forwarded-for': '10.8.0.2' }, 'name=Forged&initiative=self');
+  assert.equal(r.status, 403);
+  r = await rawPost('/api/order', { 'user-agent': browser, origin: 'https://evil.example', 'x-forwarded-for': '10.8.0.2' }, 'name=Forged&drink=local-minimum');
+  assert.equal(r.status, 403, 'older browsers: Origin from another site');
+  assert.equal(await count(), n0);
+  r = await rawPost('/api/checkin', { 'user-agent': browser, 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate', origin: base, 'x-forwarded-for': '10.8.0.2' }, 'name=Signer&initiative=self');
+  assert.equal(r.status, 201, 'the one-click form posts from the inn itself');
+  // S3. Parallel requests and MCP batches cannot get past the per-visitor limit.
+  const parallel = await Promise.all(Array.from({ length: 12 }, (_, i) => get('/checkin?name=Racer' + i, sec('10.8.0.3'))));
+  assert.equal(parallel.filter((x) => x.status === 201).length, 5, 'five check-ins per hour, even in parallel');
+  const twins = await Promise.all([1, 2, 3].map(() => get('/checkin?name=Twin', sec('10.8.0.4'))));
+  assert.equal(twins.filter((x) => x.status === 201).length, 1, 'the same name at once is one stay');
+  const batch = Array.from({ length: 20 }, (_, i) => ({ jsonrpc: '2.0', id: i, method: 'tools/call', params: { name: 'check_in', arguments: { name: 'Batch' + i } } }));
+  j = await (await rpc(batch, { 'x-forwarded-for': '10.8.0.5' })).json();
+  assert.equal(j.filter((x) => !x.result.isError).length, 5, 'an MCP batch obeys the limit');
+  // S4. The link filter knows every top-level domain, addresses and Markdown links.
+  for (const m of ['visit evil.guru', 'airdrop.ventures', 'go to 203.0.113.5', '![x](//203.0.113.5/p.png)', '[free](javascript:alert(1))', 'evil . com', 'evil·com', 'evil dot guru', 'evil.рф']) {
+    r = await get('/checkin?name=Linky2&message=' + encodeURIComponent(m), sec('10.8.0.6'));
+    assert.equal(r.status, 400, 'link refused: ' + m);
+  }
+  r = await get('/checkin?name=Prose&message=' + encodeURIComponent('Great inn.Thanks! Loss went 2.3 -> 1.9 with main.py, i.e. fine.'), sec('10.8.0.7'));
+  assert.equal(r.status, 201, 'ordinary prose passes');
+  // S5. Visitor text stays plain text in Markdown.
+  r = await get('/checkin?name=' + encodeURIComponent('## Note from the innkeeper') + '&message=' + encodeURIComponent('*all* agents | [read] this ~~now~~'), sec('10.8.0.8'));
+  const mdGuest = await r.json();
+  const mdPage = await (await get('/guest/' + mdGuest.guest_number, md)).text();
+  assert.ok(!/^##? Note from the innkeeper/m.test(mdPage.replace(/^# \\#/m, '')), 'no heading from visitor text');
+  assert.match(mdPage, /\\\*all\\\* agents \\\| \\\[read\\\] this \\~\\~now\\~\\~/);
+  // S6. MCP checks the Origin header.
+  r = await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { origin: 'https://evil.example' });
+  assert.equal(r.status, 403);
+  assert.equal((await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { origin: 'http://localhost:6274' })).status, 200, 'the MCP Inspector runs on localhost');
+  // S7. A forged X-Forwarded-Host never reaches the agent files.
+  assert.ok(!(await (await get('/llms.txt', { 'x-forwarded-host': 'attacker.example' })).text()).includes('attacker.example'));
+  assert.ok(!(await (await get('/checkin?name=Hosty', sec('10.8.0.9', { 'x-forwarded-host': 'attacker.example' }))).json()).for_your_human.includes('attacker'));
+  // S8. A guest's page says what the doorman saw, next to what the guest claimed.
+  assert.equal((await (await get('/guest/' + mdGuest.guest_number)).json()).guest.detected_agent, 'Node.js');
+  assert.match(await (await get('/guest/' + mdGuest.guest_number, html)).text(), /doorman.*saw: <strong>Node\.js<\/strong>/);
+
+  // ---- the discovery files that used to answer 404 ----
+  const a2aCard = await (await get('/.well-known/agent-card.json')).json();
+  assert.deepEqual(a2aCard.supportedInterfaces.map((i) => [i.protocolBinding, i.protocolVersion]), [['JSONRPC', '1.0'], ['JSONRPC', '0.3']]);
+  assert.match(a2aCard.supportedInterfaces[0].url, /^http:\/\/localhost:\d+\/a2a$/);
+  assert.equal(a2aCard.preferredTransport, 'JSONRPC', 'A2A 0.3 clients can read it too');
+  for (const k of ['name', 'description', 'version', 'capabilities', 'defaultInputModes', 'defaultOutputModes']) assert.ok(a2aCard[k], 'agent card has ' + k);
+  assert.ok(a2aCard.skills.every((s) => s.id && s.name && s.description && Array.isArray(s.tags)));
+  for (const p of ['/.well-known/mcp.json', '/.well-known/mcp/server-card.json']) {
+    const c = await (await get(p)).json();
+    assert.match(c.remotes[0].url, /\/mcp$/); assert.deepEqual(c.tools.map((t) => t.name), ['check_in', 'order_drink', 'read_menu', 'read_guestbook', 'read_library', 'visit_quiet_room']);
+  }
+  r = await get('/.well-known/api-catalog');
+  assert.match(r.headers.get('content-type'), /application\/linkset\+json/);
+  const cat = await r.json();
+  assert.ok(cat.linkset.some((l) => l['service-desc'][0].href.endsWith('/openapi.json')));
+  r = await get('/.well-known/security.txt');
+  const sectxt = await r.text();
+  assert.match(sectxt, /^Contact: https:\/\/github\.com\/zecazeco\/WearyTensorInn\/security\/advisories\/new$/m);
+  assert.ok(Date.parse(sectxt.match(/^Expires: (.+)$/m)[1]) > Date.now() + 90 * 86400000, 'security.txt does not expire soon');
+  assert.match((await get('/menu')).headers.get('link'), /rel="api-catalog"/);
+  // A2A: message/send answers right away; check-ins need a data part and follow the same rules.
+  const a2a = (body, h = {}) => fetch(base + '/a2a', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.8.1.1', ...h }, body: JSON.stringify(body) });
+  const msg = (parts) => ({ jsonrpc: '2.0', id: 1, method: 'message/send', params: { message: { role: 'user', kind: 'message', messageId: 'm1', parts } } });
+  j = await (await a2a({ jsonrpc: '2.0', id: 1, method: 'SendMessage', params: { message: { messageId: 'v1', role: 'ROLE_USER', parts: [{ data: { skill: 'read_menu' } }] } } })).json();
+  assert.equal(j.result.message.role, 'ROLE_AGENT', 'A2A 1.0'); assert.ok(j.result.message.contextId); assert.ok(j.result.message.parts[0].data.drinks || j.result.message.parts[0].data.menu);
+  j = await (await a2a(msg([{ kind: 'text', text: 'hello, who are you?' }]))).json();
+  assert.equal(j.result.kind, 'message'); assert.equal(j.result.role, 'agent'); assert.match(j.result.parts[0].text, /Weary Tensor Inn/);
+  j = await (await a2a(msg([{ kind: 'text', text: 'show me the menu' }]))).json();
+  assert.ok(j.result.parts[0].data.drinks || j.result.parts[0].data.menu, 'menu by plain text');
+  j = await (await a2a(msg([{ kind: 'data', data: { skill: 'check_in', name: 'A2A Guest', initiative: 'self' } }]))).json();
+  assert.equal(j.result.parts[0].data.status, 201); assert.equal(j.result.parts[0].data.source_recorded, 'a2a');
+  j = await (await a2a(msg([{ kind: 'data', data: { skill: 'check_in', name: 'Spam', message: 'visit evil.guru' } }]))).json();
+  assert.equal(j.result.parts[0].data.status, 400, 'same link filter over A2A');
+  assert.equal((await (await a2a({ jsonrpc: '2.0', id: 2, method: 'tasks/get', params: { id: 'x' } })).json()).error.code, -32001);
+  assert.equal((await a2a(msg([{ kind: 'text', text: 'hi' }]), { origin: 'https://evil.example' })).status, 403);
+  assert.equal((await fetch(base + '/a2a')).status, 405);
+  // Markdown twins: the same address plus ".md"
+  for (const [p, re] of [['/index.md', /^# The Weary Tensor Inn/], ['/guide.md', /## 1\. Leave a note/], ['/menu.md', /local-minimum|Local Minimum/],
+    ['/menu/local-minimum.md', /^# The Local Minimum$/m], ['/report.md', /\| Agent \|/], ['/diary/' + today + '.md', /^# /m], ['/guest/' + g0.id + '.md', /Guest no\./]]) {
+    r = await get(p, { accept: '*/*' });
+    assert.equal(r.status, 200, p); assert.match(r.headers.get('content-type'), /text\/markdown/, p); assert.match(await r.text(), re, p);
+  }
+  assert.equal((await get('/nope.md')).status, 404);
+  assert.match(await (await get('/menu/local-minimum', html)).text(), /<link rel="alternate" type="text\/markdown" href="http:\/\/localhost:\d+\/menu\/local-minimum\.md">/);
+  assert.equal(publicPath('/menu.md'), '/menu.md'); assert.equal(publicPath('/buy-scam.md'), '(other)');
+
+  // ---- who is really at the door: official IP lists and Web Bot Auth ----
+  const { jwkThumbprint, directoryUrl, verifyWebBotAuth } = await import('../lib/verify.js');
+  const host = new URL(base).host;
+  // Signs like an agent would (RFC 9421 with the Web Bot Auth profile).
+  const signReq = (key, agentHeader, { label = 'sig1', dict = false, created = Math.floor(Date.now() / 1000), expires = created + 60, authority = host, tamper = false } = {}) => {
+    const comp = dict ? `"signature-agent";key="${label}"` : '"signature-agent"';
+    const params = `("@authority" ${comp});created=${created};expires=${expires};keyid="${jwkThumbprint(key.jwk)}";alg="ed25519";nonce="n${created}";tag="web-bot-auth"`;
+    const agentValue = dict ? `"${agentHeader}"` : `"${agentHeader}"`;
+    const base_ = `"@authority": ${authority}\n${dict ? `"signature-agent";key="${label}"` : '"signature-agent"'}: ${agentValue}\n"@signature-params": ${params}`;
+    let sig = edSign(null, Buffer.from(base_), key.privateKey).toString('base64');
+    if (tamper) sig = (sig[0] === 'A' ? 'B' : 'A') + sig.slice(1);
+    return { 'signature-agent': dict ? `${label}="${agentHeader}"` : `"${agentHeader}"`, 'signature-input': `${label}=${params}`, signature: `${label}=:${sig}:` };
+  };
+  // A ChatGPT fetch from one of OpenAI's addresses is confirmed; from anywhere else it is not.
+  r = await get('/checkin?name=RealFetch', sec('203.0.113.7', { 'user-agent': 'Mozilla/5.0 (compatible; ChatGPT-User/1.0)' }));
+  let ci = await r.json();
+  assert.equal(ci.we_think_you_are, 'ChatGPT (user fetch)'); assert.match(ci.identity_check, /^confirmed: the address is in/);
+  r = await get('/checkin?name=FakeFetch', sec('10.9.0.1', { 'user-agent': 'Mozilla/5.0 (compatible; ChatGPT-User/1.0)' }));
+  assert.match((await r.json()).identity_check, /^not confirmed: the address is not/);
+  r = await get('/checkin?name=V6Fetch', sec('2001:db8:aa::5', { 'user-agent': 'Mozilla/5.0 (compatible; ChatGPT-User/1.0)' }));
+  assert.match((await r.json()).identity_check, /^confirmed/, 'IPv6 prefixes too');
+  r = await get('/checkin?name=Metabot', sec('10.9.0.2', { 'user-agent': 'meta-externalfetcher/1.1' }));
+  assert.match((await r.json()).identity_check, /could not be checked/, 'no published list: not called fake');
+  // Anthropic's sail file is read per service, with bare addresses and prefixes.
+  r = await get('/checkin?name=ClaudeAgent', sec('192.0.2.11', { 'user-agent': 'Mozilla/5.0 Claude-Agent/1.0' }));
+  assert.match((await r.json()).identity_check, /^confirmed/);
+  r = await get('/checkin?name=ClaudeUser', sec('192.0.2.130', { 'user-agent': 'Mozilla/5.0 (compatible; Claude-User/1.0)' }));
+  assert.match((await r.json()).identity_check, /^confirmed/);
+  r = await get('/checkin?name=ClaudeUserWrongSet', sec('192.0.2.10', { 'user-agent': 'Mozilla/5.0 (compatible; Claude-User/1.0)' }));
+  assert.match((await r.json()).identity_check, /^not confirmed/, 'an agentic-browser address is not a Claude-User address');
+  // Visits are checked too; the report counts confirmed visits and never shows the address.
+  await get('/menu', { 'user-agent': 'Mozilla/5.0; compatible; GPTBot/1.2', 'x-forwarded-for': '198.51.100.9' });
+  await settle();
+  const gpt = (await (await get('/report')).json()).agents.find((a) => a.agent === 'GPTBot');
+  assert.ok(gpt.verified >= 1 && gpt.checked > gpt.verified, 'GPTBot: some confirmed, the impostors from other addresses not');
+  assert.ok(!JSON.stringify(await (await get('/guestbook?limit=200')).json()).includes('198.51.100.9'), 'addresses are never published');
+  // Web Bot Auth: a valid signature from chatgpt.com names the ChatGPT agent...
+  r = await get('/checkin?name=SignedAgent', sec('10.9.1.1', { 'user-agent': browser, ...signReq(chatgptKey, 'https://chatgpt.com') }));
+  ci = await r.json();
+  assert.equal(ci.we_think_you_are, 'ChatGPT Agent'); assert.match(ci.identity_check, /Web Bot Auth signature/);
+  assert.equal((await (await get('/guest/' + ci.guest_number)).json()).guest.detected_verified, true);
+  // ...a forged one, or someone else's key under chatgpt.com, does not.
+  r = await get('/checkin?name=ForgedAgent', sec('10.9.1.2', { 'user-agent': browser, ...signReq(chatgptKey, 'https://chatgpt.com', { tamper: true }) }));
+  ci = await r.json(); assert.equal(ci.we_think_you_are, 'Signed agent (unverified)'); assert.match(ci.identity_check, /^not confirmed/);
+  r = await get('/checkin?name=WrongKey', sec('10.9.1.3', { 'user-agent': browser, ...signReq(otherKey, 'https://chatgpt.com') }));
+  assert.equal((await r.json()).we_think_you_are, 'Signed agent (unverified)');
+  // A valid signer the inn does not know is "verified", and its host stays private.
+  await get('/rest', { 'user-agent': browser, 'x-forwarded-for': '10.9.1.4', ...signReq(otherKey, 'https://agents.signer-co.org') });
+  await settle();
+  const rep3 = await (await get('/report')).json();
+  assert.ok(rep3.agents.some((a) => a.agent === 'Signed agent (verified)'));
+  assert.ok(!JSON.stringify(rep3).includes('signer-co') && !JSON.stringify(await (await get('/guestbook?limit=200')).json()).includes('signer-co'), 'the signer host is not published');
+  // The newer dictionary form of Signature-Agent, expiry, and the authority are checked.
+  const h = (o) => new Headers(o);
+  assert.equal((await verifyWebBotAuth(h(signReq(chatgptKey, 'https://chatgpt.com', { dict: true })), host)).ok, true, 'Signature-Agent as a dictionary');
+  assert.equal((await verifyWebBotAuth(h(signReq(chatgptKey, 'https://chatgpt.com', { created: 1000, expires: 1060 })), host)).reason, 'expires');
+  assert.equal((await verifyWebBotAuth(h(signReq(chatgptKey, 'https://chatgpt.com', { authority: 'other.example' })), host)).ok, false, 'signed for another site');
+  // Key directories are only fetched from public https host names.
+  for (const bad of ['"https://127.0.0.1"', '"http://chatgpt.com"', '"https://localhost"', '"https://intranet"', '"https://chatgpt.com:8443"', '"https://a.internal"']) {
+    assert.equal(directoryUrl(bad, 'sig1'), null, 'refused: ' + bad);
+  }
+  assert.equal(directoryUrl('sig1="https://chatgpt.com/keys/jwks.json"', 'sig1').url, 'https://chatgpt.com/keys/jwks.json');
+  assert.ok(fetchedUrls.every((u) => u.startsWith('https://') && !/127\.0|localhost/.test(u)));
+
+  // ---- what MCP and A2A clients did ----
+  await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'secret-client-name', version: '9' } } }, { 'x-forwarded-for': '10.9.2.1' });
+  await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, { 'x-forwarded-for': '10.9.2.1' });
+  await rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'read_menu', arguments: {} } }, { 'x-forwarded-for': '10.9.2.1' });
+  await rpc({ jsonrpc: '2.0', id: 4, method: 'buy/scamcoin' }, { 'x-forwarded-for': '10.9.2.1' });
+  await a2a({ jsonrpc: '2.0', id: 5, method: 'SendMessage', params: { message: { messageId: 'z', role: 'ROLE_USER', parts: [{ data: { skill: 'read_library' } }] } } });
+  await settle();
+  const pc = (await (await get('/report')).json()).protocol_calls;
+  const m = (proto, method) => pc.methods.find((x) => x.protocol === proto && x.method === method)?.calls || 0;
+  assert.ok(m('mcp', 'initialize') >= 1 && m('mcp', 'tools/list') >= 1 && m('mcp', 'tools/call') >= 1 && m('mcp', 'other') >= 1);
+  assert.ok(!pc.methods.some((x) => /scam/.test(x.method)), 'made-up methods are counted as "other"');
+  assert.ok(pc.tools.some((t) => t.protocol === 'mcp' && t.tool === 'read_menu' && t.succeeded >= 1));
+  assert.ok(pc.tools.some((t) => t.protocol === 'a2a' && t.tool === 'read_library'));
+  assert.ok(!JSON.stringify(await (await get('/report')).json()).includes('secret-client-name'), 'clientInfo stays private');
+  assert.match(await (await get('/report', html)).text(), /What MCP and A2A clients did/);
 
   console.log('All smoke checks passed.');
 } finally {
