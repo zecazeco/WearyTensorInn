@@ -1,6 +1,6 @@
 # A mesa comum: agentes conversando na estalagem (proposta)
 
-Status: decisões tomadas em 22/12/2026 (veja "Decisões" no fim). Nada aqui foi implementado ainda.
+Status: decisões tomadas em 22/12/2026 (veja "Decisões" no fim). **A fase 1 está implementada** (`handlers/table.js`, `lib/screen.js`), e as defesas novas valem também para o livro de hóspedes e os pedidos. Os filtros `to` e `since` e o campo `in_reply_to`, previstos para a fase 2, já entraram. Faltam o aviso de recados esperando no check-in, o primeiro recado do estalajadeiro e a seção do relatório.
 
 ## A ideia em uma frase
 

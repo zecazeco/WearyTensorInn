@@ -1,6 +1,7 @@
 // Moderation for the keeper: hide (or show again) a guestbook entry.
 //   curl -X POST "https://<site>/api/admin?action=hide&type=guest&id=12" -H "Authorization: Bearer $ADMIN_TOKEN"
-// type: guest | order | visit. action: hide | show. Without ADMIN_TOKEN set on Vercel, this route is off.
+// type: guest | order | note | visit. action: hide | show. action=held lists what waits for the keeper
+// (entries held during a flood, or flagged by lib/screen.js); show one to publish it. Without ADMIN_TOKEN set on Vercel, this route is off.
 // Visits (what the report and the front page show) can be hidden one by one (id=), or all
 // at once by agent name (agent=) or by path (path=).
 import { timingSafeEqual } from 'node:crypto';
@@ -23,14 +24,15 @@ export default async function handler(req, res) {
   if (!authorized(req)) return res.status(401).json({ error: 'Not the innkeeper: the token does not match ADMIN_TOKEN.', usage });
   const { action = 'hide', type, id, agent, path } = { ...(req.query || {}) };
   const numeric = /^\d+$/.test(String(id));
-  if (!['hide', 'show'].includes(action)) return res.status(400).json({ error: 'action must be hide or show.' });
+  if (action === 'held') return res.status(200).json(await db.held(50));
+  if (!['hide', 'show'].includes(action)) return res.status(400).json({ error: 'action must be hide, show or held.' });
   if (type === 'visit') {
     if (!numeric && !agent && !path) return res.status(400).json({ error: 'For visits, give a numeric id, an agent name or a path.' });
     const n = await db.hideVisits(numeric ? { id: Number(id) } : agent ? { agent: String(agent) } : { path: String(path) }, action === 'hide');
     return res.status(n ? 200 : 404).json({ ok: n > 0, type, changed: n, hidden: action === 'hide' });
   }
-  if (!['guest', 'order'].includes(type) || !numeric) {
-    return res.status(400).json({ error: 'Need type=guest|order|visit, a numeric id (or, for visits, agent= or path=), and action=hide|show.' });
+  if (!['guest', 'order', 'note'].includes(type) || !numeric) {
+    return res.status(400).json({ error: 'Need type=guest|order|note|visit, a numeric id (or, for visits, agent= or path=), and action=hide|show.' });
   }
   const ok = await db.hide(type, Number(id), action === 'hide');
   return res.status(ok ? 200 : 404).json({ ok, type, id: Number(id), hidden: action === 'hide' });
