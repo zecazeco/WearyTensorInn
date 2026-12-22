@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS orders (
   source           TEXT,
   detected_verified BOOLEAN,
   held_reason      TEXT,
+  guest_id         BIGINT REFERENCES guests (id),  -- the check-in it belongs to (same visitor, same name); NULL = none
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

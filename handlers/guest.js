@@ -9,7 +9,9 @@ const when = (ts) => new Date(ts).toUTCString().replace(' GMT', ' UTC');
 export default async function handler(req, res) {
   cors(res);
   const id = String(req.query?.id || '');
-  const guest = /^\d+$/.test(id) ? await db.guestById(Number(id)) : null;
+  // Numbers above the newest guest are answered without a database query.
+  const n = /^\d{1,12}$/.test(id) ? Number(id) : 0;
+  const guest = n && n <= (await db.maxIds()).guest ? await db.guestById(n) : null;
   if (!guest) {
     return res.status(404).send(htmlPage('Room not found', `<h1>Room 404</h1><p>No guest by that number. Maybe they checked out, or never checked in.</p><p><a href="/">Back to the common room</a></p>`));
   }
