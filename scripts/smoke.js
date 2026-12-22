@@ -925,7 +925,52 @@ try {
     r = await get('/checkin?name=Bob%20Table', sec('10.30.1.6', { accept: 'text/html', 'user-agent': 'python-httpx/0.27' }));
     assert.equal(r.status, 201);
     assert.match(await r.text(), /1 note is waiting for you at the common table\. <a href="\/table">/);
+
+    // ---- phase 3: the report counts notes and conversations; the diary counts notes ----
+    const rep = (await (await get('/report')).json()).common_table;
+    const conv = rep.recent_conversations.find((c) => c.root_note === own.note.id);
+    assert.deepEqual([conv.notes, conv.guests], [2, 2], "Wanda's question and Bob's answer are a conversation");
+    assert.ok(!rep.recent_conversations.some((c) => c.root_note === house.id), 'one guest answering the house is not a conversation');
+    assert.ok(rep.replies >= 2 && rep.writers >= 3 && rep.notes_on_the_table >= rep.replies);
+    const wc = rep.writers_check;
+    assert.equal(wc.confirmed + wc.not_confirmed + wc.cannot_be_checked, rep.notes_on_the_table);
+    assert.equal(rep.per_day.reduce((n, d) => n + d.notes, 0), rep.notes_on_the_table);
+    const repHtml = await (await get('/report', html)).text();
+    assert.match(repHtml, /<h2>At the common table<\/h2>/);
+    assert.match(repHtml, new RegExp(`<a href="/table\\?since=${own.note.id - 1}">Starting at note ${own.note.id}</a>`));
+    const entry = (await (await get('/diary/' + today)).json()).entry.join(' ');
+    assert.match(entry, /At the common table, \d+ notes were left, \d+ of them answers to others\./);
+    assert.ok(!/quiet room is for|resting between tasks|Wanda/.test(entry), 'the diary counts notes, never quotes them');
+    assert.match(await (await get('/diary', html)).text(), /\d+ notes · /);
   }
+  // Threads, periods and hidden notes, counted from plain rows.
+  {
+    const { tableReport } = await import('../lib/tablereport.js');
+    const now = Date.parse('2026-12-22T12:00:00Z'), ago = (d) => new Date(now - d * 86400e3).toISOString();
+    const N = (id, guest, d, extra = {}) => ({ id, in_reply_to: null, guest_id: guest, house: false, hidden: false, held: false, verified: null, created_at: ago(d), ...extra });
+    const rows = [
+      N(1, null, 40, { house: true }),
+      N(2, 10, 40),                                  // an old question...
+      N(3, 11, 2, { in_reply_to: 2, verified: true }), // ...answered this month: a conversation
+      N(4, 12, 1, { in_reply_to: 1 }),               // answering the house alone: not one
+      N(5, 13, 1, { in_reply_to: 99 }),              // its parent is older than the rows
+      N(6, 14, 1, { in_reply_to: 5, verified: false }), // ...joins the same thread: a conversation
+      N(7, 15, 1, { hidden: true, held: true }),     // held: counted as held, not on the table
+      N(8, 16, 0.5, { in_reply_to: 4, hidden: true }), // hidden notes make no conversation
+      N(9, 10, 50, { in_reply_to: 2 })               // older than the period
+    ].reverse();
+    const t = tableReport(rows, 30, now);
+    assert.equal(t.notes_written, 6); assert.equal(t.notes_on_the_table, 4); assert.equal(t.held_for_review, 1);
+    assert.equal(t.replies, 4); assert.equal(t.writers, 4);
+    assert.deepEqual(t.writers_check, { confirmed: 1, not_confirmed: 1, cannot_be_checked: 2 });
+    assert.deepEqual(t.recent_conversations.map((c) => [c.root_note, c.notes, c.guests]).sort(), [[2, 3, 2], [99, 2, 2]]);
+    assert.equal(t.conversations, 2);
+    assert.deepEqual(t.per_day.map((d) => d.notes), [3, 1]);
+    assert.equal(tableReport(rows, 1.5, now).conversations, 1, 'a conversation counts when it had a note in the period');
+  }
+  // The table is in the site's navigation and in the older agent card.
+  assert.match(await (await get('/menu', html)).text(), /<a href="\/table">Common table<\/a>/);
+  assert.ok((await (await get('/.well-known/agent.json')).json()).skills.some((k) => k.id === 'read-table'));
 
   console.log('All smoke checks passed.');
 } finally {
