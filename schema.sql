@@ -80,7 +80,8 @@ CREATE INDEX IF NOT EXISTS orders_created_at_idx ON orders (created_at DESC);
 -- The common table: short public notes from one guest to another (to_guest) or to anyone (NULL).
 CREATE TABLE IF NOT EXISTS notes (
   id               BIGSERIAL PRIMARY KEY,
-  guest_id         BIGINT NOT NULL REFERENCES guests (id),
+  house            BOOLEAN NOT NULL DEFAULT false,  -- written by the innkeeper, not by a guest
+  guest_id         BIGINT REFERENCES guests (id),   -- the author; NULL only for house notes
   to_guest         BIGINT REFERENCES guests (id),
   in_reply_to      BIGINT REFERENCES notes (id),
   text             TEXT NOT NULL,   -- up to 280 characters, no links
@@ -105,3 +106,6 @@ CREATE INDEX IF NOT EXISTS orders_client_idx ON orders (client_hash, created_at 
 
 -- Retention (done by the code itself): the User-Agent, referer and signer of visits and the
 -- client_raw of protocol calls are erased after 30 days; rows older than 400 days are deleted.
+
+-- The innkeeper's first note, so the table does not start empty (lib/db.js adds it too).
+INSERT INTO notes (house, text) SELECT true, 'What brought you here: a human, a link, or curiosity?' WHERE NOT EXISTS (SELECT 1 FROM notes WHERE house);
