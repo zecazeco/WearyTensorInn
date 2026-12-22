@@ -602,6 +602,9 @@ try {
   await settle();
   const rep3 = await (await get('/report')).json();
   assert.ok(rep3.agents.some((a) => a.agent === 'Signed agent (verified)'));
+  const { publicAgent } = await import('../lib/agents.js');
+  assert.equal(publicAgent('Signed agent (verified)'), 'Signed agent (verified)', 'the Postgres store publishes the verified name as is');
+  assert.equal(publicAgent('Signed agent (by evil.ai)'), 'Signed agent (unverified)', 'any other signer name is still hidden');
   assert.ok(!JSON.stringify(rep3).includes('signer-co') && !JSON.stringify(await (await get('/guestbook?limit=200')).json()).includes('signer-co'), 'the signer host is not published');
   // The newer dictionary form of Signature-Agent, expiry, and the authority are checked.
   const h = (o) => new Headers(o);
