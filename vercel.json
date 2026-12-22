@@ -68,6 +68,10 @@
       "destination": "/api/guestbook"
     },
     {
+      "source": "/table",
+      "destination": "/api/table"
+    },
+    {
       "source": "/tips",
       "destination": "/api/tips"
     },

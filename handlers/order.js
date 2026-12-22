@@ -1,6 +1,7 @@
 import { db } from '../lib/db.js';
 import { identify, source } from '../lib/agents.js';
 import { verifyVisitor } from '../lib/verify.js';
+import { HELD, normalizeForRepeat, REPEAT_HOURS, REPEAT_MIN_LENGTH, screen } from '../lib/screen.js';
 import { checkLimits, clientHash, LIMITS, rawIp, refusal, rejectText } from '../lib/limits.js';
 import { MENU, findDrink, withArticle } from '../lib/menu.js';
 import { clean, confirmForm, cors, CROSS_SITE, escapeHtml, forYourHuman, gate, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
@@ -49,6 +50,10 @@ export default async function handler(req, res) {
   const note = clean(p.note, 'note');
   const textProblem = rejectText({ name, note });
   if (textProblem) return res.status(400).json({ bartender: textProblem });
+  const repeat = normalizeForRepeat(note);
+  if (repeat.length >= REPEAT_MIN_LENGTH && await db.textSeen('order', repeat, REPEAT_HOURS)) {
+    return res.status(409).json({ bartender: 'Someone already left that exact note. Say something of your own.' });
+  }
   const hash = clientHash(req);
   const limited = await checkLimits('order', hash);
   if (limited && !limited.hold) {
@@ -59,6 +64,7 @@ export default async function handler(req, res) {
   // Is the visitor who its User-Agent or signature says? (official IP lists, Web Bot Auth)
   const checked = await verifyVisitor(who, req.headers, { ip: rawIp(req.headers, req.socket), authority: req.headers.host });
   const detected = checked.agent ?? who.agent;
+  const heldReason = limited?.hold ? 'busy' : screen({ name, note });
   const order = await db.addOrder({
     guest_name: name,
     drink_id: drink.id,
@@ -70,7 +76,8 @@ export default async function handler(req, res) {
     detected_agent: detected,
     detected_verified: checked.verified,
     source: source(p.source ?? p.from),
-    hidden: Boolean(limited?.hold)
+    hidden: Boolean(heldReason),
+    held_reason: heldReason
   }, { perClient: LIMITS.order.perClient, minutes: LIMITS.order.perClientMinutes });
   if (!order) {
     const r = refusal('order');
@@ -88,7 +95,7 @@ export default async function handler(req, res) {
     tab: `${drink.price} tokens (on the house)`,
     order_number: order.id,
     initiative_recorded: order.initiative,
-    ...(limited?.hold && { listed: false, note: 'The bar is very busy right now. Your order is recorded and will appear in the guestbook once the innkeeper has looked at it.' }),
+    ...(heldReason && { listed: false, note: HELD[heldReason] }),
     guestbook: '/guestbook',
     for_your_human: forYourHuman(req)
   });

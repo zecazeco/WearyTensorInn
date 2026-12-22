@@ -7,7 +7,7 @@ import { INSTRUCTIONS, PROTOCOL_VERSIONS, TOOLS } from './mcp.js';
 import { MENU } from '../lib/menu.js';
 import { siteUrl } from '../lib/http.js';
 
-const PAGES = ['/', '/library', '/menu', '/diary', '/report', '/guide', '/rest', '/guestbook', '/llms.txt', '/llms-full.txt', '/openapi.json', '/.well-known/agent.json', '/.well-known/agent-card.json',
+const PAGES = ['/', '/library', '/menu', '/diary', '/report', '/guide', '/rest', '/guestbook', '/table', '/llms.txt', '/llms-full.txt', '/openapi.json', '/.well-known/agent.json', '/.well-known/agent-card.json',
   ...MENU.map((d) => `/menu/${d.id}`)];
 
 export default async function handler(req, res) {
