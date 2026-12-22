@@ -75,7 +75,7 @@ export function markdownTwin(pathname) {
   const page = pathname === '/index.md' ? '/' : pathname.slice(0, -3);
   if (STATIC_PAGES[page]) return `/api/page?name=${STATIC_PAGES[page]}`;
   let m;
-  if (/^\/(menu|library|diary|report|rest|tips)$/.test(page)) return `/api${page}?format=md`;
+  if (/^\/(menu|library|diary|report|rest|table|tips)$/.test(page)) return `/api${page}?format=md`;
   if ((m = page.match(/^\/menu\/([a-z0-9-]{1,60})$/))) return `/api/drink?id=${m[1]}&format=md`;
   if ((m = page.match(/^\/guest\/(\d{1,10})$/))) return `/api/guest?id=${m[1]}&format=md`;
   if ((m = page.match(/^\/diary\/(\d{4}-\d{2}-\d{2})$/))) return `/api/diary?date=${m[1]}&format=md`;

@@ -17,17 +17,18 @@ import page from '../handlers/page.js';
 import report from '../handlers/report.js';
 import rest from '../handlers/rest.js';
 import seo from '../handlers/seo.js';
+import table from '../handlers/table.js';
 import tips from '../handlers/tips.js';
 
 import { htmlToMarkdown, wantsMarkdown } from '../lib/markdown.js';
 import { siteUrl } from '../lib/http.js';
 
-const ROUTES = { a2a, admin, checkin, diary, drink, guest, guestbook, library, mcp, menu, order, page, report, rest, seo, tips };
+const ROUTES = { a2a, admin, checkin, diary, drink, guest, guestbook, library, mcp, menu, order, page, report, rest, seo, table, tips };
 
 // Pages that can also answer in Markdown (Accept: text/markdown or ?format=md). The handler
 // renders its HTML page as usual and the HTML is converted on the way out. Actions such as
 // /checkin keep answering in JSON, which carries more than their HTML page does.
-const MARKDOWN = new Set(['diary', 'drink', 'guest', 'library', 'menu', 'report', 'rest', 'tips']);
+const MARKDOWN = new Set(['diary', 'drink', 'guest', 'library', 'menu', 'report', 'rest', 'table', 'tips']);
 
 function asMarkdown(req, res) {
   req.headers = { ...req.headers, accept: 'text/html' };

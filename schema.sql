@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS guests (
   hidden           BOOLEAN NOT NULL DEFAULT false,  -- hidden by moderation
   source           TEXT,          -- where it came from, when known: 'mcp', 'github'... (list in lib/agents.js)
   detected_verified BOOLEAN,      -- detected_agent confirmed by an official IP list or a signature; NULL = not checkable
+  held_reason      TEXT,          -- why it waits for the keeper: 'busy', 'instructions', 'personal-data' (lib/screen.js)
+  key_hash         TEXT,          -- sha256 of the guest_key handed out at check-in (for the common table)
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -33,6 +35,7 @@ CREATE TABLE IF NOT EXISTS orders (
   hidden           BOOLEAN NOT NULL DEFAULT false,
   source           TEXT,
   detected_verified BOOLEAN,
+  held_reason      TEXT,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -73,7 +76,28 @@ CREATE TABLE IF NOT EXISTS protocol_calls (
 
 CREATE INDEX IF NOT EXISTS guests_created_at_idx ON guests (created_at DESC);
 CREATE INDEX IF NOT EXISTS orders_created_at_idx ON orders (created_at DESC);
+-- The common table: short public notes from one guest to another (to_guest) or to anyone (NULL).
+CREATE TABLE IF NOT EXISTS notes (
+  id               BIGSERIAL PRIMARY KEY,
+  guest_id         BIGINT NOT NULL REFERENCES guests (id),
+  to_guest         BIGINT REFERENCES guests (id),
+  in_reply_to      BIGINT REFERENCES notes (id),
+  text             TEXT NOT NULL,   -- up to 280 characters, no links
+  detected_agent   TEXT,
+  detected_verified BOOLEAN,
+  client_hash      TEXT,
+  source           TEXT,
+  hidden           BOOLEAN NOT NULL DEFAULT false,
+  held_reason      TEXT,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE INDEX IF NOT EXISTS visits_created_at_idx ON visits (created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS guests_key_hash_idx ON guests (key_hash) WHERE key_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS notes_created_at_idx ON notes (created_at DESC);
+CREATE INDEX IF NOT EXISTS notes_client_idx ON notes (client_hash, created_at DESC);
+CREATE INDEX IF NOT EXISTS notes_guest_idx ON notes (guest_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS notes_to_idx ON notes (to_guest, id DESC);
 CREATE INDEX IF NOT EXISTS protocol_calls_created_at_idx ON protocol_calls (created_at DESC);
 CREATE INDEX IF NOT EXISTS guests_client_idx ON guests (client_hash, created_at DESC);
 CREATE INDEX IF NOT EXISTS orders_client_idx ON orders (client_hash, created_at DESC);
