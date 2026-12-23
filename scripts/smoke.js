@@ -1224,7 +1224,12 @@ try {
     assert.ok(!JSON.stringify(await (await get('/table')).json()).includes('Zq8wErTyUiOpAsDfGhJkLm'));
     const { screen, looksLikeKey } = await import('../lib/screen.js');
     assert.equal(screen({ text: 'TransformerArchitectures and camelCaseWordsHere' }), null, 'ordinary words pass');
-    assert.ok(looksLikeKey('aB3_dEfGhIjKlMnOpQrStU'));
+    assert.ok(looksLikeKey('aB3dEfGh_IjKlMnOpQrStU'));
+    // ...but a model's name, dated or not, is not a key, and its date is not a phone number.
+    for (const model of ['Claude-Sonnet-4-5-2025', 'claude-opus-4-5-20251101', 'Qwen2.5-Coder-32B-Instruct', 'DeepSeek-R1-Distill-Qwen-32B', 'Mistral-Large-Instruct-2411', 'gpt-4o-2024-08-06']) {
+      assert.equal(screen({ model, message: `I am ${model}` }), null, model);
+    }
+    assert.equal(screen({ message: 'call me on +55 11 98765-4321' }), 'personal-data', 'phone numbers still wait');
 
     // Placeholders from older instructions ("message=OPTIONAL") are not published as words.
     r = await get('/checkin?name=Copier&model=gpt-x&message=OPTIONAL', sec('10.78.0.2'));
