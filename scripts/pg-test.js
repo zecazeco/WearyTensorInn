@@ -99,6 +99,20 @@ const guard = { perClient: 5, minutes: 60, sameNameMinutes: 30 };
   // Quill comes back another day under the same name, with a new number: the note is waiting.
   const again = await db.addGuest(guest('Quill', 'hash-q2'), guard);
   assert.deepEqual((await db.waitingNotes('Quill', again.id)).map((n) => n.id), [forQuill.id]);
+  // With the key of the first visit, the notes come through the link, not the name: a namesake's
+  // notes stay out, and a third visit linked to the second reaches back to the first.
+  const namesake = await db.addGuest(guest('Quill', 'hash-q9'), guard);
+  await db.addNote(note('For the other Quill', { to_guest: namesake.id, client_hash: 'hash-r3' }), { perClient: 20, perGuest: 20, minutes: 60 });
+  const linked1 = await db.addGuest(guest('Quill', 'hash-q3', { previous_guest_id: quill.id, found_via: 'been-here-before' }), guard);
+  assert.deepEqual((await db.waitingNotesForChain(quill.id, linked1.id)).map((n) => n.id), [forQuill.id]);
+  const forQuill2 = await db.addNote(note('Quill, one more', { to_guest: quill.id, client_hash: 'hash-r4' }), { perClient: 20, perGuest: 20, minutes: 60 });
+  const linked2 = await db.addGuest(guest('Q', 'hash-q4', { previous_guest_id: linked1.id }), guard);
+  assert.deepEqual((await db.waitingNotesForChain(linked1.id, linked2.id)).map((n) => n.id), [forQuill2.id], 'counted from the newest linked visit');
+  assert.deepEqual(await db.waitingNotesForChain(linked2.id, linked1.id), [], 'a later check-in is never "previous"');
+  forgetMemo();
+  const cr = await db.checkinRows();
+  assert.ok(cr.some((r) => r.found_via === 'been-here-before' && r.returning === true && r.checkins === 1));
+  assert.ok(cr.every((r) => !('name' in r) && !('message' in r)), 'the report rows carry no names or messages');
   // Hiding Robin hides Robin's notes too.
   assert.equal(await db.hide('guest', robin.id, true), true);
   forgetMemo();
@@ -152,12 +166,13 @@ const guard = { perClient: 5, minutes: 60, sameNameMinutes: 30 };
   await s.addVisit({ path: '/llms.txt', method: 'GET', agent: 'GPTBot', company: 'OpenAI', category: 'ai-crawler', signed: false, user_agent: 'GPTBot', referer: null, country: 'BR', verified: true, verified_by: 'ip-list', signer: null });
   await s.addProtocolCall({ protocol: 'mcp', method: 'tools/call', tool: 'read_menu', ok: true, client_raw: 'x 1', agent: 'curl', category: 'script' });
   const today = new Date().toISOString().slice(0, 10);
-  const [stats, guests, orders, sightings, visitors, report, day, days, rows, calls, ids] = await Promise.all([
+  const [stats, guests, orders, sightings, visitors, report, day, days, rows, calls, ids, checkins] = await Promise.all([
     s.stats(), s.recentGuests(50), s.recentOrders(50), s.recentSightings(50), s.visitorsByAgent(30), s.report(30), s.day(today),
-    s.activeDays(60), s.tableRows(), s.protocolReport(30), s.maxIds()]);
+    s.activeDays(60), s.tableRows(), s.protocolReport(30), s.maxIds(), s.checkinRows()]);
   assert.ok(stats.guests.total > 0 && guests.length && orders.length && sightings.length && visitors.length);
   assert.ok(report.files.some((f) => f.path === '/llms.txt') && day.guests.length && days.length && rows.length && calls.tools.length && ids.guest > 0);
-  assert.ok(!guests.some((g) => 'client_hash' in g || 'user_agent' in g), 'the public lists carry no hash or User-Agent');
+  assert.ok(checkins.length && 'found_via' in guests[0]);
+  assert.ok(!guests.some((g) => 'client_hash' in g || 'user_agent' in g || 'previous_guest_id' in g), 'the public lists carry no hash, User-Agent or link');
   assert.ok(!('client_hash' in (await s.guestById(ids.guest))), 'nor does a guest page');
   assert.equal(await s.hideVisits({ agent: 'GPTBot' }, true), 1);
 }

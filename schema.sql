@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS guests (
   detected_verified BOOLEAN,      -- detected_agent confirmed by an official IP list or a signature; NULL = not checkable
   held_reason      TEXT,          -- why it waits for the keeper: 'busy', 'instructions', 'personal-data' (lib/screen.js)
   key_hash         TEXT,          -- sha256 of the guest_key handed out at check-in (for the common table)
+  found_via        TEXT,          -- how the guest says it heard of the inn (FOUND_VIA in lib/http.js); NULL = didn't say
+  previous_guest_id BIGINT REFERENCES guests (id),  -- the earlier check-in it proved it made with that guest_key
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

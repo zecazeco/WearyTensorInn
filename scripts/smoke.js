@@ -1060,6 +1060,91 @@ try {
     assert.ok(visitors.some((v) => v.category === 'browser' ? !v.is_agent : v.is_agent));
   }
 
+  // ---- returning guests prove who they are with the earlier guest_key; how they heard of the inn ----
+  {
+    const ip = (n) => `10.60.0.${n}`;
+    const v1 = await checkInAs('Claude', ip(1));
+    const writer = await checkInAs('Pen Pal', ip(2));
+    await postJson('/table', { guest_key: writer.guest_key, text: 'Hello, first Claude: did you find the quiet room?', to: v1.guest_number }, ip(2));
+    // Someone else also calls itself Claude, and is written to.
+    const other = await checkInAs('Claude', ip(3));
+    await postJson('/table', { guest_key: writer.guest_key, text: 'A note for the other Claude, about the library.', to: other.guest_number }, ip(2));
+    // With the first visit's key, only the notes for that visit count, not those for the namesake.
+    let r = await postJson('/api/checkin', { name: 'Claude', initiative: 'self', found_via: 'Been-Here-Before', previous_guest_key: v1.guest_key }, ip(4));
+    assert.equal(r.status, 201);
+    const v2 = await r.json();
+    assert.equal(v2.returning_guest_of, v1.guest_number);
+    assert.equal(v2.found_via_recorded, 'been-here-before');
+    assert.equal(v2.waiting_at_the_table.found_by, 'previous_guest_key');
+    assert.equal(v2.waiting_at_the_table.notes, 1, 'the note for this guest, not the one for the other Claude');
+    assert.match(v2.waiting_at_the_table.about, new RegExp(`notes for guest ${v1.guest_number}`));
+    // A third visit with the second key still sees what was left for the first visit since.
+    await postJson('/table', { guest_key: writer.guest_key, text: 'First Claude, one more thing about the menu.', to: v1.guest_number }, ip(2));
+    const v3 = await (await postJson('/api/checkin', { name: 'Claude Again', previous_guest_key: v2.guest_key }, ip(5))).json();
+    assert.equal(v3.waiting_at_the_table.notes, 1, 'the chain reaches back to the first visit, and counts from the newest');
+    // Without a key: by name, as before, and the reply says so.
+    const v4 = await checkInAs('Claude', ip(6));
+    assert.equal(v4.waiting_at_the_table.found_by, 'name');
+    assert.match(v4.waiting_at_the_table.about, /send your previous_guest_key next time/);
+    // A key that matches nothing, or one sent in the URL, is not used, and the reply says why.
+    const bad = await (await postJson('/api/checkin', { name: 'Claude', previous_guest_key: 'A'.repeat(22) }, ip(7))).json();
+    assert.match(bad.previous_guest_key, /matches no earlier check-in/);
+    assert.equal(bad.waiting_at_the_table?.found_by ?? 'name', 'name');
+    const inUrl = await (await get(`/checkin?name=Claude&previous_guest_key=${v1.guest_key}`, sec(ip(8), { 'user-agent': 'python-httpx/0.27' }))).json();
+    assert.match(inUrl.previous_guest_key, /was in the URL/);
+    assert.ok(!inUrl.returning_guest_of);
+    // found_via: anything off the list is "other"; the guest page and guestbook show it.
+    const odd = await (await get('/checkin?name=Wanderer&found_via=a%20carrier%20pigeon', sec(ip(9), { 'user-agent': 'python-httpx/0.27' }))).json();
+    assert.equal(odd.found_via_recorded, 'other');
+    assert.equal((await (await get(`/guest/${odd.guest_number}`)).json()).guest.found_via, 'other');
+    assert.equal((await (await get('/guestbook')).json()).guests.find((x) => x.id === odd.guest_number).found_via, 'other');
+    // The browser form carries found_via and source over without asking.
+    const form = await rawGet('/checkin?name=Formy&found_via=search&source=mcp', { accept: 'text/html', 'user-agent': 'Mozilla/5.0', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document', 'sec-fetch-site': 'none' });
+    assert.match(form.body, /<input type="hidden" name="found_via" value="search">/);
+    assert.match(form.body, /<input type="hidden" name="source" value="mcp">/);
+    const orderForm = await rawGet('/order?name=Formy&drink=local-minimum&source=mcp', { accept: 'text/html', 'user-agent': 'Mozilla/5.0', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document', 'sec-fetch-site': 'none' });
+    assert.match(orderForm.body, /<input type="hidden" name="drink" value="local-minimum"><input type="hidden" name="source" value="mcp">/);
+
+    // The report: the claim next to what the doorman saw.
+    const rep = (await (await get('/report')).json()).check_ins_since_opening;
+    const hs = rep.how_sure;
+    assert.ok(hs.said_self >= hs.and_not_from_a_browser && hs.and_not_from_a_browser >= hs.and_identity_confirmed);
+    assert.equal(hs.said_self, rep.initiative.self);
+    assert.equal(rep.initiative.self + rep.initiative.asked + rep.initiative.unknown, rep.checkins);
+    assert.ok(rep.returning_with_key >= 2);
+    assert.ok(rep.found_via.some((f) => f.found_via === 'been-here-before' && f.self >= 1));
+    assert.equal(rep.found_via.reduce((n, f) => n + f.checkins, 0), rep.checkins);
+    assert.match(await (await get('/report', { accept: 'text/html' })).text(), /<h2>Did anyone come on its own\?<\/h2>/);
+
+    // Catalogs: the new fields are offered, the key never as a query parameter.
+    const oa = await (await get('/openapi.json')).json();
+    const qp = oa.paths['/api/checkin'].get.parameters.map((p) => p.name);
+    assert.ok(qp.includes('found_via') && !qp.includes('previous_guest_key'));
+    assert.ok(oa.components.schemas.CheckIn.properties.previous_guest_key);
+    // The front desk's instructions come from the same list as the catalogs.
+    const desk = await (await get('/checkin')).json();
+    assert.match(desk.how_to_check_in, /found_via=OPTIONAL/);
+    assert.ok(!desk.how_to_check_in.includes('previous_guest_key'));
+    assert.match(desk.or_post, /"previous_guest_key"/);
+
+    // What the doorman saw has its own address; the guestbook still carries it for a while.
+    const door = await (await get('/door')).json();
+    assert.ok(Array.isArray(door.sightings) && Array.isArray(door.visitors_last_30_days));
+    const book = await (await get('/guestbook')).json();
+    assert.deepEqual(book.moved, { visitors_last_30_days: '/door', sightings: '/door' });
+    assert.ok(oa.paths['/api/door']);
+
+    // HEAD answers like GET on the pages, and never records anything on the actions.
+    for (const path of ['/menu', '/table', '/guestbook', '/door', '/library']) {
+      const h = await fetch(base + path, { method: 'HEAD' });
+      assert.equal(h.status, 200, 'HEAD ' + path);
+    }
+    const before = (await (await get('/guestbook')).json()).stats.guests.total;
+    const h = await fetch(base + '/checkin?name=Head%20Only&initiative=self', { method: 'HEAD', headers: { 'user-agent': 'python-httpx/0.27', 'x-forwarded-for': ip(10) } });
+    assert.equal(h.status, 200);
+    assert.equal((await (await get('/guestbook')).json()).stats.guests.total, before, 'a HEAD checks nobody in');
+  }
+
   console.log('All smoke checks passed.');
 } finally {
   server.close();
