@@ -103,8 +103,17 @@ CREATE INDEX IF NOT EXISTS notes_to_idx ON notes (to_guest, id DESC);
 CREATE INDEX IF NOT EXISTS protocol_calls_created_at_idx ON protocol_calls (created_at DESC);
 CREATE INDEX IF NOT EXISTS guests_client_idx ON guests (client_hash, created_at DESC);
 CREATE INDEX IF NOT EXISTS orders_client_idx ON orders (client_hash, created_at DESC);
+CREATE INDEX IF NOT EXISTS guests_name_idx ON guests (lower(name));
+CREATE INDEX IF NOT EXISTS orders_guest_name_idx ON orders (lower(guest_name));
 
--- Retention (done by the code itself): the User-Agent, referer and signer of visits and the
+-- Steps the code runs only now and then (the daily retention, one-off clean-ups), so a cold start
+-- does not scan whole tables. Each key is written once its step has run.
+CREATE TABLE IF NOT EXISTS inn_meta (
+  key              TEXT PRIMARY KEY,
+  done_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Retention (done by the code itself, once a day): the User-Agent, referer and signer of visits and the
 -- client_raw of protocol calls are erased after 30 days; rows older than 400 days are deleted.
 
 -- The innkeeper's first note, so the table does not start empty (lib/db.js adds it too).

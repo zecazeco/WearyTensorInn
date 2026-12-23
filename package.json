@@ -7,11 +7,15 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.js",
-    "test": "node scripts/smoke.js"
+    "test": "node scripts/smoke.js && node scripts/fuzz-markdown.js"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
     "@vercel/functions": "^4.0.5",
     "tlds": "^1.261.0"
+  },
+  "devDependencies": {
+    "markdown-it": "^15.2.0",
+    "marked": "^18.4.4"
   }
 }

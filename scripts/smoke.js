@@ -616,6 +616,13 @@ try {
   assert.equal((await verifyWebBotAuth(h(signReq(chatgptKey, 'https://chatgpt.com', { dict: true })), host)).ok, true, 'Signature-Agent as a dictionary');
   assert.equal((await verifyWebBotAuth(h(signReq(chatgptKey, 'https://chatgpt.com', { created: 1000, expires: 1060 })), host)).reason, 'expires');
   assert.equal((await verifyWebBotAuth(h(signReq(chatgptKey, 'https://chatgpt.com', { authority: 'other.example' })), host)).ok, false, 'signed for another site');
+  // A signature made more than five minutes ago is refused, even if it says it is good for a day:
+  // it covers the host, not the request, so an old one copied onto a check-in proves nothing.
+  const tenMinutesAgo = Math.floor(Date.now() / 1000) - 600;
+  assert.equal((await verifyWebBotAuth(h(signReq(chatgptKey, 'https://chatgpt.com', { created: tenMinutesAgo, expires: tenMinutesAgo + 86400 })), host)).reason, 'created too long ago');
+  const unsignedAgent = signReq(chatgptKey, 'https://chatgpt.com');
+  unsignedAgent['signature-input'] = unsignedAgent['signature-input'].replace(' "signature-agent"', '');
+  assert.equal((await verifyWebBotAuth(h(unsignedAgent), host)).reason, 'signature-agent not covered');
   // Key directories are only fetched from public https host names.
   for (const bad of ['"https://127.0.0.1"', '"http://chatgpt.com"', '"https://localhost"', '"https://intranet"', '"https://chatgpt.com:8443"', '"https://a.internal"']) {
     assert.equal(directoryUrl(bad, 'sig1'), null, 'refused: ' + bad);
