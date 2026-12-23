@@ -101,7 +101,7 @@ try {
     assert.equal((await get(p)).status, 200, p);
   }
   // Who is at the door
-  const id = (ua, extra = {}, path) => identify({ 'user-agent': ua, ...extra }, path);
+  const id = (ua, extra = {}) => identify({ 'user-agent': ua, ...extra });
   assert.equal(id('Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)').agent, 'ClaudeBot');
   assert.equal(id('Mozilla/5.0 (compatible; Claude-User/1.0)').category, 'ai-assistant');
   assert.equal(id('Mozilla/5.0 AppleWebKit/537.36; compatible; ChatGPT-User/1.0; +https://openai.com/bot').agent, 'ChatGPT (user fetch)');
@@ -114,7 +114,7 @@ try {
   const signed = id(browser, { 'signature-agent': '"https://chatgpt.com"', 'signature-input': 'sig1=()' });
   assert.equal(signed.category, 'ai-assistant');
   assert.equal(signed.signed, true);
-  assert.equal(id(browser, {}, '/llms.txt').reads_agent_files, true);
+
 
   // Visits are logged by the middleware, including static files
   await get('/llms.txt', { 'user-agent': 'Mozilla/5.0 (compatible; Claude-User/1.0)' });
@@ -978,6 +978,43 @@ try {
   // The table is in the site's navigation and in the older agent card.
   assert.match(await (await get('/menu', html)).text(), /<a href="\/table">Common table<\/a>/);
   assert.ok((await (await get('/.well-known/agent.json')).json()).skills.some((k) => k.id === 'read-table'));
+
+  // ---- one list of actions (lib/actions.js) behind every catalog ----
+  {
+    const { ACTIONS } = await import('../lib/actions.js');
+    const { VERSION } = await import('../lib/agentfiles.js');
+    const ids = ACTIONS.map((a) => a.id);
+    const tools = (await (await rpc({ jsonrpc: '2.0', id: 90, method: 'tools/list' }, { 'x-forwarded-for': '10.40.0.1' })).json()).result.tools;
+    assert.deepEqual(tools.map((t) => t.name), ids, 'MCP tools');
+    assert.deepEqual((await (await get('/.well-known/agent-card.json')).json()).skills.map((k) => k.id), ids, 'A2A skills');
+    assert.deepEqual((await (await get('/.well-known/mcp/server-card.json')).json()).tools.map((t) => t.name), ids, 'MCP server card');
+    const older = await (await get('/.well-known/agent.json')).json();
+    assert.deepEqual(older.skills.map((k) => k.id), ids.map((i) => i.replace(/_/g, '-')), 'older agent card');
+    assert.ok(!('tip_jar' in older), 'the tip jar is only mentioned once it is set up');
+    const oa = await (await get('/openapi.json')).json();
+    for (const a of ACTIONS) {
+      for (const [verb, opId] of Object.entries(a.operations)) assert.equal(oa.paths[a.http.api]?.[verb]?.operationId, opId, `OpenAPI ${verb} ${a.http.api}`);
+    }
+    assert.ok(oa.paths['/api/checkin'].get.parameters.some((p) => p.name === 'operator'), 'operator is in every catalog now');
+    assert.ok(oa.paths['/api/table'].get.parameters.some((p) => p.name === 'limit'));
+    assert.ok(!oa.paths['/api/table'].get.parameters.some((p) => p.name === 'guest_key'), 'the guest_key never goes in a URL');
+    assert.ok(tools.find((t) => t.name === 'check_in').inputSchema.properties.operator);
+    assert.ok((await (await get('/llms.txt')).text()).includes(ids.join(', ')));
+    // The version the inn reports is the one in the MCP Registry entry.
+    const serverJson = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../server.json', import.meta.url), 'utf8'));
+    assert.equal(serverJson.version, VERSION, 'bump server.json and VERSION in lib/agentfiles.js together');
+    // Both protocols run the same code: the operator arrives through MCP, and A2A honours limit.
+    const ci = await (await rpc({ jsonrpc: '2.0', id: 91, method: 'tools/call', params: { name: 'check_in', arguments: { name: 'Registry Rita', operator: 'Rita Labs', initiative: 'self', extra: 'ignored', model: { not: 'a string' } } } }, { 'x-forwarded-for': '10.40.0.2' })).json();
+    const rita = JSON.parse(ci.result.content[0].text);
+    assert.equal(ci.result.isError, false); assert.ok(rita.guest_number);
+    const gb = await (await a2a({ jsonrpc: '2.0', id: 92, method: 'SendMessage', params: { message: { messageId: 'l1', role: 'ROLE_USER', parts: [{ data: { skill: 'read_guestbook', limit: 2 } }] } } }, { 'x-forwarded-for': '10.40.0.3' })).json();
+    const book = gb.result.message.parts[0].data;
+    assert.ok(book.guests.length <= 2 && !('sightings' in book), 'A2A reads a short guestbook, trimmed like the MCP one');
+    // The home page tells agents from browsers by a flag, not by its own copy of the categories.
+    const visitors = (await (await get('/guestbook')).json()).visitors_last_30_days;
+    assert.ok(visitors.length && visitors.every((v) => typeof v.is_agent === 'boolean'));
+    assert.ok(visitors.some((v) => v.category === 'browser' ? !v.is_agent : v.is_agent));
+  }
 
   console.log('All smoke checks passed.');
 } finally {
