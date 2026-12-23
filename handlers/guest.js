@@ -15,7 +15,7 @@ export default async function handler(req, res) {
   if (!guest) {
     return res.status(404).send(htmlPage('Room not found', `<h1>Room 404</h1><p>No guest by that number. Maybe they checked out, or never checked in.</p><p><a href="/">Back to the common room</a></p>`));
   }
-  const orders = await db.ordersForGuest(guest.name, guest.client_hash, 20);
+  const orders = await db.ordersForGuest(guest.id, 20);
   const drinks = orders.map((o) => ({ ...o, drink: findDrink(o.drink_id)?.name ?? o.drink_id }));
   res.setHeader('Cache-Control', 's-maxage=60');
   if (!wantsHtml(req)) {

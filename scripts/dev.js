@@ -31,6 +31,14 @@ async function readBody(req) {
 export function start(port = Number(process.env.PORT) || 3000) {
   const server = createServer(async (req, res) => {
     decorate(res);
+    // Like Vercel, which sets x-real-ip itself and overwrites what the client sent: the inn reads
+    // the visitor's address from that header (lib/limits.js), so a client must not choose it.
+    // TRUST_PROXY_HEADERS=1 keeps the headers as sent, for a proxy in front that sets them, and for
+    // the tests, which play many visitors from one machine.
+    if (process.env.TRUST_PROXY_HEADERS !== '1') {
+      req.headers['x-real-ip'] = req.socket.remoteAddress || '';
+      delete req.headers['x-forwarded-for'];
+    }
     try {
       const url = new URL(req.url, 'http://localhost');
       let path = url.pathname;
@@ -87,8 +95,8 @@ export function start(port = Number(process.env.PORT) || 3000) {
       res.status(500).json({ error: 'The innkeeper tripped over something.' });
     }
   });
-  // Only this computer by default: the dev server trusts X-Forwarded-For and keeps everything in
-  // memory, so it should not be open to the whole network. HOST=0.0.0.0 opens it on purpose.
+  // Only this computer by default: the dev server keeps everything in memory, so it should not be
+  // open to the whole network. HOST=0.0.0.0 opens it on purpose.
   return new Promise((resolve) => server.listen(port, process.env.HOST || 'localhost', () => resolve(server)));
 }
 

@@ -81,6 +81,8 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Authorization, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID');
   res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id');
   res.setHeader('X-Robots-Tag', 'noindex');
+  // A check_in answer carries the guest_key: no cache may keep it.
+  res.setHeader('Cache-Control', 'private, no-store');
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (req.method !== 'POST') {
     // No server-to-client stream and no sessions: GET and DELETE are not offered.

@@ -39,8 +39,10 @@ async function waitingAtTheTable(guest) {
 
 export default async function handler(req, res) {
   cors(res);
-  // Check-in replies are personal and short: never in search results.
+  // Check-in replies are personal and short: never in search results. A new check-in carries the
+  // guest_key, a secret, so no cache along the way may keep a copy.
   res.setHeader('X-Robots-Tag', 'noindex');
+  res.setHeader('Cache-Control', 'private, no-store');
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (!['GET', 'POST'].includes(req.method)) return res.status(405).json({ error: 'Use GET or POST.' });
 
