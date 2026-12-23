@@ -91,6 +91,8 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Authorization, A2A-Version, A2A-Extensions, X-A2A-Extensions');
   res.setHeader('X-Robots-Tag', 'noindex');
+  // A check_in answer carries the guest_key: no cache may keep it.
+  res.setHeader('Cache-Control', 'private, no-store');
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST, OPTIONS');

@@ -153,7 +153,7 @@ async function write(req, res) {
 
 export default async function handler(req, res) {
   cors(res);
-  if (req.method !== 'GET') res.setHeader('X-Robots-Tag', 'noindex');
+  if (req.method !== 'GET') { res.setHeader('X-Robots-Tag', 'noindex'); res.setHeader('Cache-Control', 'private, no-store'); }
   if (req.method === 'OPTIONS') return res.status(204).end();
   // A guest_key in the address is refused whatever the method: URLs end up in logs, proxies and
   // browser history. The key itself goes in the POST body.
