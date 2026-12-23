@@ -23,13 +23,15 @@ import tips from '../handlers/tips.js';
 
 import { htmlToMarkdown, wantsMarkdown } from '../lib/markdown.js';
 import { siteUrl } from '../lib/http.js';
+import { MARKDOWN_PAGES } from '../lib/agents.js';
 
 const ROUTES = { a2a, admin, checkin, diary, door, drink, guest, guestbook, library, mcp, menu, order, page, report, rest, seo, table, tips };
 
 // Pages that can also answer in Markdown (Accept: text/markdown or ?format=md). The handler
 // renders its HTML page as usual and the HTML is converted on the way out. Actions such as
 // /checkin keep answering in JSON, which carries more than their HTML page does.
-const MARKDOWN = new Set(['diary', 'drink', 'guest', 'library', 'menu', 'report', 'rest', 'table', 'tips']);
+// The list is shared with the middleware's .md twins (lib/agents.js); drink and guest are the item pages.
+const MARKDOWN = new Set([...MARKDOWN_PAGES, 'drink', 'guest']);
 
 // Routes where a GET can record something (a check-in, an order) or that only take POST.
 const ACTIONS_ROUTES = new Set(['a2a', 'admin', 'checkin', 'mcp', 'order']);

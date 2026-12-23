@@ -1,8 +1,8 @@
 import { db } from '../lib/db.js';
 import { identify, source } from '../lib/agents.js';
 import { verifyVisitor } from '../lib/verify.js';
-import { HELD, normalizeForRepeat, PLACEHOLDER_NAMES, REPEAT_HOURS, REPEAT_MIN_LENGTH, screen } from '../lib/screen.js';
-import { checkLimits, clientHash, LIMITS, rawIp, refusal, rejectText } from '../lib/limits.js';
+import { HELD, isExample, normalizeForRepeat, PLACEHOLDER_NAMES, REPEAT_HOURS, REPEAT_MIN_LENGTH, screen } from '../lib/screen.js';
+import { blockHash, checkLimits, clientHash, guardFor, rawIp, refusal, rejectText, sharedAddress } from '../lib/limits.js';
 import { MENU, findDrink, withArticle } from '../lib/menu.js';
 import { clean, confirmForm, cors, CROSS_SITE, escapeHtml, forYourHuman, gate, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
 import { howTo } from '../lib/actions.js';
@@ -62,16 +62,19 @@ export default async function handler(req, res) {
     return res.status(409).json({ bartender: 'Someone already left that exact note. Say something of your own.' });
   }
   const hash = clientHash(req);
-  const limited = await checkLimits('order', hash);
+  // Is the visitor who its User-Agent or signature says? (official IP lists, Web Bot Auth). Asked
+  // before the limits, as in handlers/checkin.js: confirmed AI fetchers share their addresses.
+  const checked = await verifyVisitor(who, req.headers, { ip: rawIp(req.headers, req.socket), authority: req.headers.host });
+  const shared = sharedAddress(checked);
+  const block = blockHash(req);
+  const limited = await checkLimits('order', hash, block, shared);
   if (limited && !limited.hold) {
     res.setHeader('Retry-After', String(limited.retryAfter));
     return res.status(429).json({ bartender: limited.message, retry_after_seconds: limited.retryAfter });
   }
 
-  // Is the visitor who its User-Agent or signature says? (official IP lists, Web Bot Auth)
-  const checked = await verifyVisitor(who, req.headers, { ip: rawIp(req.headers, req.socket), authority: req.headers.host });
   const detected = checked.agent ?? who.agent;
-  const heldReason = limited?.hold ? 'busy' : screen({ name, note });
+  const heldReason = limited?.hold ? 'busy' : isExample({ message: note }) ? 'example' : screen({ name, note });
   // Anyone can order under any name, so an order only belongs to a guest when the same visitor
   // checked in under that name (the visitor's hash changes daily, so: earlier the same day).
   // Unlinked orders stay in the register, but never on a guest's page or in a guest's hand.
@@ -82,6 +85,7 @@ export default async function handler(req, res) {
     drink_id: drink.id,
     note,
     client_hash: hash,
+    block_hash: block,
     initiative: initiative(p),
     user_agent: clean(req.headers['user-agent'], 'message'),
     method: req.method,
@@ -90,7 +94,7 @@ export default async function handler(req, res) {
     source: source(p.source ?? p.from),
     hidden: Boolean(heldReason),
     held_reason: heldReason
-  }, { perClient: LIMITS.order.perClient, minutes: LIMITS.order.perClientMinutes });
+  }, guardFor('order', shared));
   if (!order) {
     const r = refusal('order');
     res.setHeader('Retry-After', String(r.retryAfter));
