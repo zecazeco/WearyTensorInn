@@ -87,7 +87,9 @@ export function start(port = Number(process.env.PORT) || 3000) {
       res.status(500).json({ error: 'The innkeeper tripped over something.' });
     }
   });
-  return new Promise((resolve) => server.listen(port, () => resolve(server)));
+  // Only this computer by default: the dev server trusts X-Forwarded-For and keeps everything in
+  // memory, so it should not be open to the whole network. HOST=0.0.0.0 opens it on purpose.
+  return new Promise((resolve) => server.listen(port, process.env.HOST || 'localhost', () => resolve(server)));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
