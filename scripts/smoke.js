@@ -5,6 +5,9 @@ import { start } from './dev.js';
 import { identify, publicPath } from '../lib/agents.js';
 
 delete process.env.DATABASE_URL;
+// The tests play many visitors from one machine by setting x-forwarded-for, as a proxy would
+// (without this, scripts/dev.js replaces the address headers with the connection's own address).
+process.env.TRUST_PROXY_HEADERS = '1';
 // Every test request comes from the same address; lift the per-address visit-log ceiling.
 process.env.VISIT_LOG_PER_IP = '100000';
 // No network in tests: the official IP lists and the key directories come from fixtures.
@@ -43,7 +46,8 @@ prefix_sets = ["crawling-web-fetch"]
   'https://agents.signer-co.org/.well-known/http-message-signatures-directory': JSON.stringify({ keys: [otherKey.jwk] })
 };
 const fetchedUrls = [];
-setFetcher(async (url) => { fetchedUrls.push(url); if (!(url in FIXTURES)) throw new Error('offline'); return FIXTURES[url]; });
+const fixtureFetcher = async (url) => { fetchedUrls.push(url); if (!(url in FIXTURES)) throw new Error('offline'); return FIXTURES[url]; };
+setFetcher(fixtureFetcher);
 
 const server = await start(0);
 const base = `http://localhost:${server.address().port}`;
@@ -246,6 +250,7 @@ try {
 
   // ---- the tip jar is mentioned to the human only when one is set up ----
   r = await get('/checkin?name=NoTips', { accept: 'application/json', 'x-forwarded-for': '10.7.7.6' });
+  assert.equal(r.headers.get('cache-control'), 'private, no-store', 'a reply with a guest_key is never cached');
   assert.ok(!(await r.json()).for_your_human.includes('tip jar'));
   process.env.TIP_LIGHTNING = 'keeper@example.com';
   r = await get('/checkin?name=TipCheck', { accept: 'application/json', 'x-forwarded-for': '10.7.7.7' });
@@ -353,6 +358,17 @@ try {
   const { clientIp } = await import('../lib/limits.js');
   assert.equal(clientIp({ 'x-forwarded-for': '2001:db8:1:2:aaaa::1' }), clientIp({ 'x-forwarded-for': '2001:db8:1:2:bbbb::9' }), 'one IPv6 /64 is one visitor');
   assert.equal(clientIp({ 'x-real-ip': '1.2.3.4', 'x-forwarded-for': '9.9.9.9' }), '1.2.3.4');
+  // The local server, like Vercel, does not let a client choose its address: without
+  // TRUST_PROXY_HEADERS, a new x-forwarded-for on every request is still the same visitor.
+  {
+    delete process.env.TRUST_PROXY_HEADERS;
+    const statuses = [];
+    for (let i = 0; i < LIMITS.guest.perClient + 1; i++) {
+      statuses.push((await get(`/checkin?name=Spoofer${i}`, { 'x-forwarded-for': `10.77.0.${i}`, 'x-real-ip': `10.78.0.${i}` })).status);
+    }
+    process.env.TRUST_PROXY_HEADERS = '1';
+    assert.equal(statuses.at(-1), 429, 'forged address headers do not get around the limit: ' + statuses);
+  }
   // 5. The visit log has a ceiling per address.
   const { shouldLog } = await import('../middleware.js');
   process.env.VISIT_LOG_PER_IP = '3';
@@ -627,7 +643,17 @@ try {
   for (const bad of ['"https://127.0.0.1"', '"http://chatgpt.com"', '"https://localhost"', '"https://intranet"', '"https://chatgpt.com:8443"', '"https://a.internal"']) {
     assert.equal(directoryUrl(bad, 'sig1'), null, 'refused: ' + bad);
   }
-  assert.equal(directoryUrl('sig1="https://chatgpt.com/keys/jwks.json"', 'sig1').url, 'https://chatgpt.com/keys/jwks.json');
+  // Only the well-known directory is fetched: the fetch comes before the signature is checked, so
+  // following any other path would let anyone make the inn GET an address of their choosing.
+  assert.equal(directoryUrl('sig1="https://chatgpt.com/.well-known/http-message-signatures-directory"', 'sig1').url, 'https://chatgpt.com/.well-known/http-message-signatures-directory');
+  assert.deepEqual(directoryUrl('sig1="https://chatgpt.com/keys/jwks.json"', 'sig1'), { host: 'chatgpt.com', unsupported: true });
+  assert.equal(directoryUrl('"https://victim.example.net/?x=1"').unsupported, true, 'a query is another address too');
+  {
+    const before = fetchedUrls.length;
+    const v = await verifyWebBotAuth(h(signReq(otherKey, 'https://victim.example.net/api/trigger')), host);
+    assert.deepEqual([v.ok, v.unchecked], [false, true], 'keys elsewhere than the well-known directory: could not check');
+    assert.equal(fetchedUrls.length, before, 'and nothing was fetched');
+  }
   assert.ok(fetchedUrls.every((u) => u.startsWith('https://') && !/127\.0|localhost/.test(u)));
 
   // ---- what MCP and A2A clients did ----
@@ -832,10 +858,28 @@ try {
     await assert.rejects(cappedFetch(at('/big'), 64 * 1024, opts), /too large/, 'a body without Content-Length stops at the limit');
     tls.close();
     assert.equal(dirUrl('"https://chatgpt.com"').wellKnown, true);
-    assert.equal(dirUrl('"https://chatgpt.com/share/keys.json"').wellKnown, false);
+    assert.equal(dirUrl('"https://chatgpt.com/share/keys.json"').unsupported, true);
     FIXTURES['https://chatgpt.com/share/keys.json'] = JSON.stringify({ keys: [otherKey.jwk] });
     r = await get('/checkin?name=PathSigner', sec('10.9.7.1', { 'user-agent': browser, ...signReq(otherKey, 'https://chatgpt.com/share/keys.json') }));
-    assert.equal((await r.json()).we_think_you_are, 'Signed agent (verified)', 'keys from another path on chatgpt.com do not make an OpenAI agent');
+    ci = await r.json();
+    assert.equal(ci.we_think_you_are, 'Signed agent (unverified)', 'keys from another path on chatgpt.com are not even fetched');
+    assert.match(ci.identity_check, /could not be checked/, 'which is "could not check", not "bad signature"');
+  }
+  // 3b. Made-up signers cannot spend the fetch budget that real ones need: once the per-minute
+  //     budget for unknown signers is gone, they read as "could not be checked" (not as a bad
+  //     signature), and a known operator's directory is still fetched.
+  {
+    const { setFetcher: setF, verifyVisitor } = await import('../lib/verify.js');
+    const seen = [];
+    setF(async (url) => { seen.push(url); if (FIXTURES[url]) return FIXTURES[url]; throw new Error('unreachable'); });
+    const who = identify({ 'user-agent': browser, 'signature-agent': '"https://x.example.net"' });
+    for (let i = 0; i < 25; i++) await verifyVisitor(who, h(signReq(otherKey, `https://made-up-${i}.example.net`)), { ip: '1.2.3.4', authority: host });
+    assert.equal(seen.length, 20, 'at most 20 directories of unknown signers a minute');
+    const spent = await verifyVisitor(who, h(signReq(otherKey, 'https://made-up-99.example.net')), { ip: '1.2.3.4', authority: host });
+    assert.equal(spent.verified, null, 'budget spent: could not check, not "bad signature"');
+    const real = await verifyVisitor(who, h(signReq(chatgptKey, 'https://chatgpt.com')), { ip: '1.2.3.4', authority: host });
+    assert.equal(real.agent, 'ChatGPT Agent', 'the known operator is still checked');
+    setF(fixtureFetcher);
   }
   // 5. Names taken from a User-Agent cannot carry a domain.
   {

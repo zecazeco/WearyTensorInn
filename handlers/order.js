@@ -19,6 +19,7 @@ const HOW_TO = {
 export default async function handler(req, res) {
   cors(res);
   res.setHeader('X-Robots-Tag', 'noindex');
+  res.setHeader('Cache-Control', 'private, no-store');
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (!['GET', 'POST'].includes(req.method)) return res.status(405).json({ error: 'Use GET or POST.' });
 
