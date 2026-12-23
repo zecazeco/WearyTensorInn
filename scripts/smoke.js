@@ -1145,6 +1145,14 @@ try {
     assert.equal((await (await get('/guestbook')).json()).stats.guests.total, before, 'a HEAD checks nobody in');
   }
 
+  // The home page's polling (/api/guestbook, /api/door) is not a visit; /door itself is.
+  {
+    const { config } = await import('../middleware.js');
+    const matched = (p) => config.matcher.some((m) => new RegExp('^' + m + '$').test(p));
+    assert.ok(!matched('/api/guestbook') && !matched('/api/door'), 'the home page polls these every 30 seconds');
+    assert.ok(matched('/door') && matched('/guestbook') && matched('/llms.txt'));
+  }
+
   console.log('All smoke checks passed.');
 } finally {
   server.close();
