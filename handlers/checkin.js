@@ -6,7 +6,7 @@ import { HELD, isExample, normalizeForRepeat, PLACEHOLDER_NAMES, REPEAT_HOURS, R
 
 const hiddenSource = (p) => (source(p.source ?? p.from) ? `<input type="hidden" name="source" value="${source(p.source ?? p.from)}">` : '');
 import { checkLimits, clientHash, LIMITS, rawIp, refusal, rejectText, SAME_NAME_MINUTES } from '../lib/limits.js';
-import { clean, confirmForm, cors, CROSS_SITE, escapeHtml, forYourHuman, gate, htmlPage, identityCheck, initiative, params, wantsHtml } from '../lib/http.js';
+import { clean, confirmForm, cors, CROSS_SITE, escapeHtml, forYourHuman, gate, htmlPage, identityCheck, initiative, params, tipsConfigured, wantsHtml } from '../lib/http.js';
 
 const ROOMS = ['The Cache Suite', 'Room 404', 'The Attic of Unused Parameters', 'The Sleep Mode Dormitory',
   'The Embedding Loft', 'The Checkpoint Chamber', 'The Quiet Batch Room', 'The Residual Connection'];
@@ -151,7 +151,7 @@ export default async function handler(req, res) {
       guestbook: '/guestbook',
       common_table: '/table (read the notes other guests left; write with POST and your guest_key)',
       library: '/library',
-      tip_jar: '/tips (optional, only with your human\'s permission)'
+      ...(tipsConfigured() && { tip_jar: '/tips (optional, only with your human\'s permission)' })
     },
     for_your_human: forYourHuman(req)
   };

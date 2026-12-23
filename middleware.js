@@ -4,7 +4,7 @@
 import { rewrite, waitUntil } from '@vercel/functions';
 import { db } from './lib/db.js';
 import { identify, publicPath } from './lib/agents.js';
-import { clientIp, rawIp } from './lib/limits.js';
+import { clientIp, logLimiter, rawIp } from './lib/limits.js';
 import { verifyVisitor } from './lib/verify.js';
 
 export const config = {
@@ -16,24 +16,12 @@ export const config = {
 
 // Every logged visit is a database write. A loop of requests from one address must not be
 // able to fill the database (or use up its quota), so each instance logs at most
-// PER_IP visits per address and TOTAL visits overall in every WINDOW. The rest still get
-// their page; they are just not written down. Instances are separate, so this is a ceiling
-// per instance, not an exact count. VISIT_LOG_PER_IP / VISIT_LOG_TOTAL override them (tests).
-const WINDOW_MS = 60_000;
-const PER_IP = () => Number(process.env.VISIT_LOG_PER_IP) || 20;
-const TOTAL = () => Number(process.env.VISIT_LOG_TOTAL) || 600;
-let windowStart = 0, total = 0;
-const perIp = new Map();
-
-export function shouldLog(ip, now = Date.now()) {
-  if (now - windowStart > WINDOW_MS) { windowStart = now; total = 0; perIp.clear(); }
-  if (total >= TOTAL()) return false;
-  const n = perIp.get(ip) || 0;
-  if (n >= PER_IP()) return false;
-  perIp.set(ip, n + 1);
-  total++;
-  return true;
-}
+// 20 visits per address and 600 overall a minute (see logLimiter). The rest still get their
+// page; they are just not written down. VISIT_LOG_PER_IP / VISIT_LOG_TOTAL override them (tests).
+export const shouldLog = logLimiter({
+  perIp: () => Number(process.env.VISIT_LOG_PER_IP) || 20,
+  total: () => Number(process.env.VISIT_LOG_TOTAL) || 600
+});
 
 export default function middleware(request) {
   const url = new URL(request.url);
@@ -46,7 +34,7 @@ function logVisit(request, url) {
   // Requests to the moderation route stay out of the public sightings and the report.
   if (/^\/(api\/)?admin(\/|$)/.test(url.pathname)) return;
   if (!shouldLog(clientIp(request.headers))) return;
-  const who = identify(request.headers, url.pathname);
+  const who = identify(request.headers);
   const visit = {
     // Only the inn's own pages are saved by name; made-up URLs become "(other)".
     path: publicPath(url.pathname),
