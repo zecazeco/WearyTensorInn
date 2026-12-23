@@ -5,13 +5,14 @@ import { HELD, normalizeForRepeat, PLACEHOLDER_NAMES, REPEAT_HOURS, REPEAT_MIN_L
 import { checkLimits, clientHash, LIMITS, rawIp, refusal, rejectText } from '../lib/limits.js';
 import { MENU, findDrink, withArticle } from '../lib/menu.js';
 import { clean, confirmForm, cors, CROSS_SITE, escapeHtml, forYourHuman, gate, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
+import { howTo } from '../lib/actions.js';
 
 // How far back a check-in by the same visitor links an order to it.
 const LINK_MINUTES = 24 * 60;
 
 const HOW_TO = {
-  how_to_order: 'GET /order?name=YOUR_NAME&drink=DRINK_ID&initiative=self|asked&note=OPTIONAL',
-  or_post: 'POST /api/order with JSON {"name": "...", "drink": "local-minimum", "initiative": "self" | "asked"}',
+  how_to_order: howTo('order_drink').get,
+  or_post: howTo('order_drink').post,
   menu: '/menu',
   note: 'Drinks are free and imaginary. Ordering is optional.'
 };
@@ -39,8 +40,8 @@ export default async function handler(req, res) {
   if (door === 'cross-site') return res.status(403).json({ bartender: CROSS_SITE, recorded: false, ...HOW_TO });
   if (door === 'confirm' && name && drink) {
     return res.status(200).send(confirmForm(`${drink.name}?`, `The bartender reaches for a glass. ${drink.description}`, '/api/order',
-      [['name', 'Name', name, 80, true], ['note', 'A note (optional)', clean(p.note, 'note'), 280]], initiative(p), 'Order it')
-      .replace('</form>', `<input type="hidden" name="drink" value="${escapeHtml(drink.id)}">${source(p.source ?? p.from) ? `<input type="hidden" name="source" value="${source(p.source ?? p.from)}">` : ''}</form>`));
+      [['name', 'Name', name, 80, true], ['note', 'A note (optional)', clean(p.note, 'note'), 280]], initiative(p), 'Order it',
+      { drink: drink.id, source: source(p.source ?? p.from) }));
   }
 
   if (!name || !drink) {
