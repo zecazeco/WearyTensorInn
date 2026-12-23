@@ -109,9 +109,10 @@ document.addEventListener('open-tips', () => openTips());
 tips.addEventListener('click', (e) => { if (e.target === tips) tips.close(); });
 
 function load() {
-  return fetch('/api/guestbook', { headers: { accept: 'application/json' } })
-    .then((r) => r.json())
-    .then(({ stats, guests, orders, sightings, visitors_last_30_days: visitors }) => {
+  const json = (url) => fetch(url, { headers: { accept: 'application/json' } }).then((r) => r.json());
+  // The book (guests, drinks) and what the doorman saw (/door) are two answers.
+  return Promise.all([json('/api/guestbook'), json('/api/door')])
+    .then(([{ stats, guests, orders }, { sightings, visitors_last_30_days: visitors }]) => {
       document.getElementById('s-guests').textContent = stats.guests.total;
       document.getElementById('s-self').textContent = stats.guests.self;
       document.getElementById('s-orders').textContent = stats.orders.total;
