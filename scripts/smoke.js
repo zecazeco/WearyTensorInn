@@ -1151,6 +1151,24 @@ try {
     const matched = (p) => config.matcher.some((m) => new RegExp('^' + m + '$').test(p));
     assert.ok(!matched('/api/guestbook') && !matched('/api/door'), 'the home page polls these every 30 seconds');
     assert.ok(matched('/door') && matched('/guestbook') && matched('/llms.txt'));
+    // Whatever a page of the inn asks for by itself is not a visit; a navigation, or a client
+    // that sends no Sec-Fetch headers (curl, an agent's HTTP library), is.
+    const { ownRequest } = await import('../middleware.js');
+    const h = (o) => new Headers(o);
+    assert.equal(ownRequest(h({ 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' })), true, 'a fetch from the page');
+    assert.equal(ownRequest(h({ 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'script' })), true, 'tavern.js');
+    assert.equal(ownRequest(h({ 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' })), false, 'a click on a link to another page');
+    assert.equal(ownRequest(h({ 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'cors' })), false, 'another site fetching the inn');
+    assert.equal(ownRequest(h({ 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate' })), false, 'a typed address');
+    assert.equal(ownRequest(h({ 'user-agent': 'curl/8' })), false, 'no Sec-Fetch headers');
+    // End to end: the library opened from the home page is not logged; the same request from curl is.
+    const total = async () => { await new Promise((ok) => setTimeout(ok, 200)); return (await (await get('/report')).json()).totals.total; };
+    const t0 = await total();
+    await rawGet('/api/library', { accept: 'application/json', 'user-agent': 'Mozilla/5.0', 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' });
+    const t1 = await total();
+    assert.equal(t1 - t0, 1, 'only the /report read above it was logged');
+    await rawGet('/api/library', { accept: 'application/json', 'user-agent': 'curl/8' });
+    assert.equal(await total() - t1, 2, 'the curl request and the /report read');
   }
 
   console.log('All smoke checks passed.');

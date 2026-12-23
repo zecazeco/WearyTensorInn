@@ -11,9 +11,9 @@ export const config = {
   // Node.js runtime: Vercel has deprecated the edge runtime for middleware.
   runtime: 'nodejs',
   // Everything except the stylesheet, the favicon, the home page's own script and its two data
-  // fetches, which every open home page repeats every 30 seconds: logged, they would fill the
-  // report and the street with the reader's own polling. Agents reading /guestbook or /door
-  // (the addresses they are given) are still logged.
+  // fetches, which every open home page repeats every 30 seconds. ownRequest() below already
+  // leaves out everything a page of the inn asks for by itself; this list only spares those
+  // frequent requests the middleware run, and covers browsers that send no Sec-Fetch headers.
   matcher: ['/((?!style\\.css|favicon\\.ico|home\\.js|api/guestbook|api/door).*)']
 };
 
@@ -32,8 +32,19 @@ export default function middleware(request) {
   return markdownRewrite(request, url);
 }
 
+// A request a page of the inn made by itself: its scripts, styles and images, and its data fetches
+// (the guestbook and the door every 30 seconds, the library and the tip jar on a click). Browsers
+// mark them Sec-Fetch-Site: same-origin, and only a click on a link or a typed address is a
+// navigation. The page view itself was logged when it was opened, so these are not visits.
+// A script could send the same headers, but that only keeps itself out of the log.
+export function ownRequest(headers) {
+  const mode = headers.get('sec-fetch-mode');
+  return headers.get('sec-fetch-site') === 'same-origin' && Boolean(mode) && mode !== 'navigate';
+}
+
 function logVisit(request, url) {
   if (request.method === 'OPTIONS' || request.method === 'HEAD') return;
+  if (ownRequest(request.headers)) return;
   // Requests to the moderation route stay out of the public sightings and the report.
   if (/^\/(api\/)?admin(\/|$)/.test(url.pathname)) return;
   if (!shouldLog(clientIp(request.headers))) return;
