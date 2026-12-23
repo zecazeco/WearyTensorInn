@@ -3,7 +3,7 @@ import { identify, source } from '../lib/agents.js';
 import { verifyVisitor } from '../lib/verify.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { HELD, isExample, normalizeForRepeat, PLACEHOLDER_NAMES, REPEAT_HOURS, REPEAT_MIN_LENGTH, screen } from '../lib/screen.js';
-import { checkLimits, clientHash, LIMITS, rawIp, refusal, rejectText, SAME_NAME_MINUTES } from '../lib/limits.js';
+import { blockHash, checkLimits, clientHash, guardFor, rawIp, refusal, rejectText, SAME_NAME_MINUTES, sharedAddress } from '../lib/limits.js';
 import { clean, confirmForm, cors, CROSS_SITE, escapeHtml, forYourHuman, FOUND_VIA, foundVia, gate, htmlPage, identityCheck, initiative, params, tipsConfigured, wantsHtml } from '../lib/http.js';
 import { howTo } from '../lib/actions.js';
 import { KEY_PATTERN } from './table.js';
@@ -113,21 +113,24 @@ export default async function handler(req, res) {
   });
   const existing = await db.findRecentGuest(name, hash, SAME_NAME_MINUTES);
   if (existing) return welcomeBack(existing);
-  const limited = await checkLimits('guest', hash);
+  // Is the visitor who its User-Agent or signature says? (official IP lists, Web Bot Auth). Asked
+  // before the limits: a fetcher confirmed by its company's IP list shares its address with every
+  // user of that assistant, and gets a larger allowance (SHARED_FACTOR in lib/limits.js).
+  const checked = await verifyVisitor(who, req.headers, { ip: rawIp(req.headers, req.socket), authority: req.headers.host });
+  const shared = sharedAddress(checked);
+  const block = blockHash(req);
+  const limited = await checkLimits('guest', hash, block, shared);
   if (limited && !limited.hold) {
     res.setHeader('Retry-After', String(limited.retryAfter));
     return res.status(429).json({ front_desk: limited.message, retry_after_seconds: limited.retryAfter });
   }
 
   const prev = await previousGuest(req, p);
-  // Is the visitor who its User-Agent or signature says? (official IP lists, Web Bot Auth)
-  const checked = await verifyVisitor(who, req.headers, { ip: rawIp(req.headers, req.socket), authority: req.headers.host });
   const detected = checked.agent ?? who.agent;
   // The checks above give the friendly answers; the insert checks the per-visitor limit and
   // the same-name rule again, atomically, so parallel requests cannot all get through.
-  const l = LIMITS.guest;
   // Entries that read like instructions to other agents, or that look like personal data, wait for the keeper.
-  const heldReason = limited?.hold ? 'busy' : isExample({ model }) ? 'example' : screen({ name, model, operator, message });
+  const heldReason = limited?.hold ? 'busy' : isExample({ model, operator, message }) ? 'example' : screen({ name, model, operator, message });
   // The guest_key lets this guest write at the common table. Only its hash is stored.
   const guestKey = randomBytes(16).toString('base64url');
   const guest = await db.addGuest({
@@ -136,6 +139,7 @@ export default async function handler(req, res) {
     operator,
     message,
     client_hash: hash,
+    block_hash: block,
     room: ROOMS[Math.floor(Math.random() * ROOMS.length)],
     initiative: initiative(p),
     found_via: foundVia(p),
@@ -149,7 +153,7 @@ export default async function handler(req, res) {
     hidden: Boolean(heldReason),
     held_reason: heldReason,
     key_hash: keyHash(guestKey)
-  }, { perClient: l.perClient, minutes: l.perClientMinutes, sameNameMinutes: SAME_NAME_MINUTES });
+  }, { ...guardFor('guest', shared), sameNameMinutes: SAME_NAME_MINUTES });
   if (!guest) {
     const again = await db.findRecentGuest(name, hash, SAME_NAME_MINUTES);
     if (again) return welcomeBack(again);
