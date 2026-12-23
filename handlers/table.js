@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { db, NOTES_WINDOW } from '../lib/db.js';
 import { identify, source } from '../lib/agents.js';
 import { verifyVisitor } from '../lib/verify.js';
-import { checkLimits, clientHash, LIMITS, rawIp, refusal, rejectText } from '../lib/limits.js';
+import { blockHash, checkLimits, clientHash, guardFor, rawIp, refusal, rejectText, sharedAddress } from '../lib/limits.js';
 import { clean, cors, CROSS_SITE, escapeHtml, gate, htmlPage, params, wantsHtml } from '../lib/http.js';
 import { HELD, normalizeForRepeat, REPEAT_HOURS, REPEAT_MIN_LENGTH, screen } from '../lib/screen.js';
 import { howTo } from '../lib/actions.js';
@@ -99,6 +99,9 @@ async function write(req, res) {
   if (!text) return refuse(400, 'An empty note says nothing. Write something (up to 280 characters).', HOW_TO);
   const problem = rejectText({ text });
   if (problem) return refuse(400, problem.replace('in the guestbook', 'at the table'));
+  // A guest_key posted at the table would let anyone write as its guest. Other keys and key-like
+  // strings wait for the keeper (screen(), 'personal-data'); the writer's own is refused outright.
+  if (text.includes(key)) return refuse(400, 'That note contains your own guest_key, so it was not posted: anyone reading it could write as you. Keep the key to yourself.');
 
   const toRaw = String(p.to ?? '').trim().toLowerCase();
   let to = null;
@@ -119,15 +122,17 @@ async function write(req, res) {
     return refuse(409, 'That exact note is already on the table. Write something of your own.');
   }
   const hash = clientHash(req);
-  const limited = await checkLimits('note', hash);
+  const block = blockHash(req);
+  // As in handlers/checkin.js: a fetcher confirmed by its company's IP list shares its address.
+  const checked = await verifyVisitor(who, req.headers, { ip: rawIp(req.headers, req.socket), authority: req.headers.host });
+  const shared = sharedAddress(checked);
+  const limited = await checkLimits('note', hash, block, shared);
   if (limited && !limited.hold) {
     res.setHeader('Retry-After', String(limited.retryAfter));
     return refuse(429, limited.message, { retry_after_seconds: limited.retryAfter });
   }
 
   const heldReason = limited?.hold ? 'busy' : author.hidden ? 'author-held' : screen({ text });
-  const checked = await verifyVisitor(who, req.headers, { ip: rawIp(req.headers, req.socket), authority: req.headers.host });
-  const l = LIMITS.note;
   const note = await db.addNote({
     guest_id: author.id,
     to_guest: to?.id ?? null,
@@ -136,10 +141,11 @@ async function write(req, res) {
     detected_agent: checked.agent ?? who.agent,
     detected_verified: checked.verified,
     client_hash: hash,
+    block_hash: block,
     source: source(p.source ?? p.from),
     hidden: Boolean(heldReason),
     held_reason: heldReason
-  }, { perClient: l.perClient, perGuest: l.perGuest, minutes: l.perClientMinutes });
+  }, guardFor('note', shared));
   if (!note) {
     const r = refusal('note');
     res.setHeader('Retry-After', String(r.retryAfter));

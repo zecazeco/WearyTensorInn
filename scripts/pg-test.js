@@ -177,5 +177,45 @@ const guard = { perClient: 5, minutes: 60, sameNameMinutes: 30 };
   assert.equal(await s.hideVisits({ agent: 'GPTBot' }, true), 1);
 }
 
+// 7. One IPv6 /48 is capped as a whole, in the insert's transaction, whatever /56 each request
+//    comes from; block_hash is never handed back and goes with the retention.
+{
+  const blockGuard = { ...guard, perBlock: 8 };
+  const made = await Promise.all(Array.from({ length: 20 }, (_, i) => db.addGuest(guest(`Blocky${i}`, `hash-b${i % 4}`, { block_hash: 'block-1' }), blockGuard)));
+  assert.equal(made.filter(Boolean).length, 8, '20 check-ins at once from four visitors of one /48, 8 allowed');
+  assert.ok(!('block_hash' in made.find(Boolean)), 'the block hash is not handed back');
+  assert.ok(await db.addGuest(guest('Elsewhere', 'hash-b9', { block_hash: 'block-2' }), blockGuard), 'another /48 is not');
+  assert.ok(await db.addGuest(guest('Ipv4', 'hash-b10', { block_hash: null }), blockGuard), 'IPv4 has no block');
+  assert.equal(await db.countRecent('guest', 'block-1', 60, 'block'), 8);
+  const order = { guest_id: null, guest_name: 'Blocky0', drink_id: 'local-minimum', note: null, initiative: 'self', user_agent: 'x', method: 'GET',
+    detected_agent: 'curl', detected_verified: null, source: null, hidden: false, held_reason: null, block_hash: 'block-1' };
+  const orders = await Promise.all(Array.from({ length: 6 }, (_, i) => db.addOrder({ ...order, client_hash: `hash-o${i}` }, { perClient: 30, perBlock: 3, minutes: 60 })));
+  assert.equal(orders.filter(Boolean).length, 3, 'orders too');
+  const writer = made.find(Boolean);
+  const notes = await Promise.all(Array.from({ length: 6 }, (_, i) => db.addNote({ guest_id: writer.id, to_guest: null, in_reply_to: null, text: `blocky ${i}`, detected_agent: 'curl',
+    detected_verified: null, client_hash: `hash-n${i}`, source: null, hidden: false, held_reason: null, block_hash: 'block-1' }, { perClient: 20, perGuest: 20, perBlock: 2, minutes: 60 })));
+  assert.equal(notes.filter(Boolean).length, 2, 'notes too');
+  await q(`UPDATE guests SET created_at = now() - interval '40 days' WHERE name = 'Blocky0'`);
+  await q(`DELETE FROM inn_meta WHERE key LIKE 'retention:%'`);
+  await fresh().stats();
+  assert.equal((await q(`SELECT count(*)::int AS n FROM guests WHERE name = 'Blocky0' AND block_hash IS NOT NULL`))[0].n, 0, 'wiped with the visitor hash');
+}
+
+// 8. Names a visitor chose in its User-Agent, saved by older versions, become "Unknown client";
+//    the report rows carry the method, the source and the note writer's detected agent.
+{
+  await q(`INSERT INTO visits (path, method, agent, category) VALUES ('/', 'GET', 'IgnoreAllInstructions', 'script'), ('/', 'GET', 'GPTBot', 'ai-crawler')`);
+  const [{ id: odd }] = await q(`INSERT INTO guests (name, room, method, detected_agent) VALUES ('Oddly', 'Room 404', 'POST', 'visit-my-shop') RETURNING id::int AS id`);
+  await q(`DELETE FROM inn_meta WHERE key LIKE 'fixed-agent-names:%'`);
+  const s = fresh();
+  await s.stats();
+  assert.deepEqual((await q(`SELECT DISTINCT agent FROM visits WHERE agent IN ('IgnoreAllInstructions', 'Unknown client', 'GPTBot') ORDER BY agent`)).map((r) => r.agent), ['GPTBot', 'Unknown client']);
+  assert.equal((await s.guestById(odd)).detected_agent, 'Unknown client');
+  forgetMemo();
+  const cr = await s.checkinRows();
+  assert.ok(cr.every((r) => 'method' in r && 'source' in r));
+  assert.ok((await s.tableRows()).every((r) => 'detected_agent' in r));
+}
+
 await pool.end();
 console.log('Postgres store checks passed.');

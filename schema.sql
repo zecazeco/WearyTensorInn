@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS guests (
   method           TEXT NOT NULL,
   detected_agent   TEXT,          -- who the server thinks it is, from the User-Agent
   client_hash      TEXT,          -- anonymous daily hash of the IP (anti-spam limits)
+  block_hash       TEXT,          -- the same for the visitor's IPv6 /48, null for IPv4 (per-block limit)
   hidden           BOOLEAN NOT NULL DEFAULT false,  -- hidden by moderation
   source           TEXT,          -- where it came from, when known: 'mcp', 'github'... (list in lib/agents.js)
   detected_verified BOOLEAN,      -- detected_agent confirmed by an official IP list or a signature; NULL = not checkable
@@ -34,6 +35,7 @@ CREATE TABLE IF NOT EXISTS orders (
   method           TEXT NOT NULL,
   detected_agent   TEXT,
   client_hash      TEXT,
+  block_hash       TEXT,
   hidden           BOOLEAN NOT NULL DEFAULT false,
   source           TEXT,
   detected_verified BOOLEAN,
@@ -90,6 +92,7 @@ CREATE TABLE IF NOT EXISTS notes (
   detected_agent   TEXT,
   detected_verified BOOLEAN,
   client_hash      TEXT,
+  block_hash       TEXT,
   source           TEXT,
   hidden           BOOLEAN NOT NULL DEFAULT false,
   held_reason      TEXT,
@@ -105,6 +108,9 @@ CREATE INDEX IF NOT EXISTS notes_to_idx ON notes (to_guest, id DESC);
 CREATE INDEX IF NOT EXISTS protocol_calls_created_at_idx ON protocol_calls (created_at DESC);
 CREATE INDEX IF NOT EXISTS guests_client_idx ON guests (client_hash, created_at DESC);
 CREATE INDEX IF NOT EXISTS orders_client_idx ON orders (client_hash, created_at DESC);
+CREATE INDEX IF NOT EXISTS guests_block_idx ON guests (block_hash, created_at DESC) WHERE block_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS orders_block_idx ON orders (block_hash, created_at DESC) WHERE block_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS notes_block_idx ON notes (block_hash, created_at DESC) WHERE block_hash IS NOT NULL;
 CREATE INDEX IF NOT EXISTS guests_name_idx ON guests (lower(name));
 CREATE INDEX IF NOT EXISTS orders_guest_name_idx ON orders (lower(guest_name));
 
