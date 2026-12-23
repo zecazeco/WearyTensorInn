@@ -3,7 +3,6 @@
 const LABEL = { self: 'came on its own', asked: 'sent by a human', unknown: 'did not say',
   'ai-assistant': 'AI assistant', 'ai-search': 'AI search', 'ai-crawler': 'AI crawler',
   script: 'script', 'other-bot': 'other bot', browser: 'browser' };
-const AGENTISH = ['ai-assistant', 'ai-search', 'ai-crawler', 'script'];
 
 function when(ts) {
   return new Date(ts).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -126,7 +125,7 @@ function load() {
       // anyone can order under any name, so the others are marked as such.
       fill('orders', orders, (o) => row(o.guest_name + (o.guest_number ? '' : ' (no check-in)'), o.drink + (o.note ? ' · “' + o.note + '”' : ''), o.initiative, o.created_at,
         o.guest_number ? '/guest/' + encodeURIComponent(o.guest_number) : null));
-      fill('visitors', visitors.filter((v) => AGENTISH.includes(v.category)).slice(0, DOOR_LIST), (v) => row(
+      fill('visitors', visitors.filter((v) => v.is_agent).slice(0, DOOR_LIST), (v) => row(
         v.agent, (v.company ? v.company + ' · ' : '') + v.visits + (v.visits === 1 ? ' visit' : ' visits'), v.category, v.last_seen));
       fill('sightings', sightings.slice(0, DOOR_LIST), (v) => row(
         v.agent, v.method + ' ' + v.path + (v.signed ? ' · signed' : ''), v.category, v.created_at));
