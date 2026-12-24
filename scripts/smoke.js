@@ -43,7 +43,8 @@ prefix_sets = ["crawling-web-fetch"]
 `,
   'https://claude.com/crawling/bots.json': JSON.stringify({ prefixes: [{ ipv4Prefix: '192.0.2.128/27' }] }),
   'https://chatgpt.com/.well-known/http-message-signatures-directory': JSON.stringify({ keys: [chatgptKey.jwk] }),
-  'https://agents.signer-co.org/.well-known/http-message-signatures-directory': JSON.stringify({ keys: [otherKey.jwk] })
+  'https://agents.signer-co.org/.well-known/http-message-signatures-directory': JSON.stringify({ keys: [otherKey.jwk] }),
+  'https://glama.ai/.well-known/http-message-signatures-directory': JSON.stringify({ keys: [otherKey.jwk] })
 };
 const fetchedUrls = [];
 const fixtureFetcher = async (url) => { fetchedUrls.push(url); if (!(url in FIXTURES)) throw new Error('offline'); return FIXTURES[url]; };
@@ -889,6 +890,11 @@ try {
     assert.equal(spent.verified, null, 'budget spent: could not check, not "bad signature"');
     const real = await verifyVisitor(who, h(signReq(chatgptKey, 'https://chatgpt.com')), { ip: '1.2.3.4', authority: host });
     assert.equal(real.agent, 'ChatGPT Agent', 'the known operator is still checked');
+    // Other known operators get their own name and kind, and that name may be published.
+    const glama = await verifyVisitor(who, h(signReq(otherKey, 'https://glama.ai')), { ip: '1.2.3.4', authority: host });
+    assert.deepEqual([glama.agent, glama.company, glama.category, glama.verified, glama.signer], ['Glama', 'Glama', 'ai-search', true, null]);
+    const { publicAgent: pub } = await import('../lib/agents.js');
+    assert.equal(pub('Glama'), 'Glama'); assert.equal(pub('Exa'), 'Exa');
     setF(fixtureFetcher);
   }
   // 5. Names taken from a User-Agent are never published: not a domain, not any other words.
