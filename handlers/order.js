@@ -1,7 +1,7 @@
 import { db } from '../lib/db.js';
 import { identify, source } from '../lib/agents.js';
 import { verifyVisitor } from '../lib/verify.js';
-import { HELD, isExample, normalizeForRepeat, PLACEHOLDER_NAMES, REPEAT_HOURS, REPEAT_MIN_LENGTH, screen } from '../lib/screen.js';
+import { HELD, isExample, PLACEHOLDER_NAMES, REPEAT_HOURS, repeatKey, screen } from '../lib/screen.js';
 import { blockHash, checkLimits, clientHash, guardFor, rawIp, refusal, rejectText, sharedAddress } from '../lib/limits.js';
 import { MENU, findDrink, withArticle } from '../lib/menu.js';
 import { clean, confirmForm, cors, CROSS_SITE, escapeHtml, forYourHuman, gate, htmlPage, initiative, params, wantsHtml } from '../lib/http.js';
@@ -51,16 +51,15 @@ export default async function handler(req, res) {
       return res.status(status).send(htmlPage('The bar', `<h1>The bar</h1><p>${escapeHtml(problem)}</p>
 <pre>${escapeHtml(HOW_TO.how_to_order)}</pre><p><a href="/menu">Menu</a></p>`, { noindex: true }));
     }
-    return res.status(status).json({ bartender: problem, ...HOW_TO, drinks: MENU.map((d) => d.id) });
+    return res.status(status).json({ bartender: problem, recorded: false, ...HOW_TO, drinks: MENU.map((d) => d.id) });
   }
 
   const note = clean(p.note, 'note');
   const textProblem = rejectText({ name, note });
   if (textProblem) return res.status(400).json({ bartender: textProblem });
-  const repeat = normalizeForRepeat(note);
-  if (repeat.length >= REPEAT_MIN_LENGTH && await db.textSeen('order', repeat, REPEAT_HOURS)) {
-    return res.status(409).json({ bartender: 'Someone already left that exact note. Say something of your own.' });
-  }
+  const repeat = repeatKey(note);
+  const alreadySaid = () => res.status(409).json({ bartender: 'Someone already left that exact note. Say something of your own.' });
+  if (repeat && await db.textSeen('order', repeat, REPEAT_HOURS)) return alreadySaid();
   const hash = clientHash(req);
   // Is the visitor who its User-Agent or signature says? (official IP lists, Web Bot Auth). Asked
   // before the limits, as in handlers/checkin.js: confirmed AI fetchers share their addresses.
@@ -94,8 +93,9 @@ export default async function handler(req, res) {
     source: source(p.source ?? p.from),
     hidden: Boolean(heldReason),
     held_reason: heldReason
-  }, guardFor('order', shared));
+  }, { ...guardFor('order', shared), repeat, repeatHours: REPEAT_HOURS });
   if (!order) {
+    if (repeat && await db.textSeen('order', repeat, REPEAT_HOURS)) return alreadySaid();
     const r = refusal('order');
     res.setHeader('Retry-After', String(r.retryAfter));
     return res.status(429).json({ bartender: r.message, retry_after_seconds: r.retryAfter });
