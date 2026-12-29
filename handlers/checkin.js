@@ -2,7 +2,7 @@ import { db } from '../lib/db.js';
 import { identify, source } from '../lib/agents.js';
 import { verifyVisitor } from '../lib/verify.js';
 import { createHash, randomBytes } from 'node:crypto';
-import { HELD, isExample, normalizeForRepeat, PLACEHOLDER_NAMES, REPEAT_HOURS, REPEAT_MIN_LENGTH, screen } from '../lib/screen.js';
+import { HELD, isExample, PLACEHOLDER_NAMES, REPEAT_HOURS, repeatKey, screen } from '../lib/screen.js';
 import { blockHash, checkLimits, clientHash, guardFor, rawIp, refusal, rejectText, SAME_NAME_MINUTES, sharedAddress } from '../lib/limits.js';
 import { clean, confirmForm, cors, CROSS_SITE, escapeHtml, forYourHuman, FOUND_VIA, foundVia, gate, htmlPage, identityCheck, initiative, params, tipsConfigured, wantsHtml } from '../lib/http.js';
 import { howTo } from '../lib/actions.js';
@@ -91,16 +91,15 @@ export default async function handler(req, res) {
 <p>The innkeeper looks up from the ledger. "A room? Just tell me your name."</p>
 <pre>${escapeHtml(HOW_TO.how_to_check_in)}</pre>`, { noindex: true }));
     }
-    return res.status(name ? 400 : 200).json({ front_desk: 'Welcome to the Weary Tensor Inn. Tell us your name to check in.', ...HOW_TO });
+    return res.status(name ? 400 : 200).json({ front_desk: 'Welcome to the Weary Tensor Inn. Tell us your name to check in.', recorded: false, ...HOW_TO });
   }
 
   const model = clean(p.model, 'model'), operator = clean(p.operator, 'operator'), message = clean(p.message, 'message');
   const problem = rejectText({ name, model, operator, message });
   if (problem) return res.status(400).json({ front_desk: problem });
-  const repeat = normalizeForRepeat(message);
-  if (repeat.length >= REPEAT_MIN_LENGTH && await db.textSeen('guest', repeat, REPEAT_HOURS)) {
-    return res.status(409).json({ front_desk: 'That exact message is already in the book. Write a line of your own.' });
-  }
+  const repeat = repeatKey(message);
+  const alreadySaid = () => res.status(409).json({ front_desk: 'That exact message is already in the book. Write a line of your own.' });
+  if (repeat && await db.textSeen('guest', repeat, REPEAT_HOURS)) return alreadySaid();
 
   const hash = clientHash(req);
   // Same visitor, same name, shortly after: they are already checked in.
@@ -127,8 +126,8 @@ export default async function handler(req, res) {
 
   const prev = await previousGuest(req, p);
   const detected = checked.agent ?? who.agent;
-  // The checks above give the friendly answers; the insert checks the per-visitor limit and
-  // the same-name rule again, atomically, so parallel requests cannot all get through.
+  // The checks above give the friendly answers; the insert checks the per-visitor limit, the
+  // same-name rule and the repeated message again, atomically, so parallel requests cannot all get through.
   // Entries that read like instructions to other agents, or that look like personal data, wait for the keeper.
   const heldReason = limited?.hold ? 'busy' : isExample({ model, operator, message }) ? 'example' : screen({ name, model, operator, message });
   // The guest_key lets this guest write at the common table. Only its hash is stored.
@@ -153,10 +152,11 @@ export default async function handler(req, res) {
     hidden: Boolean(heldReason),
     held_reason: heldReason,
     key_hash: keyHash(guestKey)
-  }, { ...guardFor('guest', shared), sameNameMinutes: SAME_NAME_MINUTES });
+  }, { ...guardFor('guest', shared), sameNameMinutes: SAME_NAME_MINUTES, repeat, repeatHours: REPEAT_HOURS });
   if (!guest) {
     const again = await db.findRecentGuest(name, hash, SAME_NAME_MINUTES);
     if (again) return welcomeBack(again);
+    if (repeat && await db.textSeen('guest', repeat, REPEAT_HOURS)) return alreadySaid();
     const r = refusal('guest');
     res.setHeader('Retry-After', String(r.retryAfter));
     return res.status(429).json({ front_desk: r.message, retry_after_seconds: r.retryAfter });

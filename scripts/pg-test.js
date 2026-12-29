@@ -217,5 +217,26 @@ const guard = { perClient: 5, minutes: 60, sameNameMinutes: 30 };
   assert.ok((await s.tableRows()).every((r) => 'detected_agent' in r));
 }
 
+// 9. The same longer text sent by several visitors at once is saved once, in all three tables: the
+//    check runs in the insert's transaction, under a lock on the text. Older than repeatHours, or
+//    without guard.repeat (short text), it may be said again.
+{
+  const s = fresh();
+  const text = 'Back after the holidays,  and the Lantern is still on.', repeat = 'back after the holidays, and the lantern is still on.';
+  const many = { perClient: 20, perGuest: 20, perBlock: 20, minutes: 60, sameNameMinutes: 30, repeat, repeatHours: 24 };
+  const one = async (add, what) => assert.equal((await Promise.all(Array.from({ length: 8 }, (_, i) => add(i)))).filter(Boolean).length, 1, what);
+  await one((i) => s.addGuest(guest('Echo', `hash-e${i}`, { message: text }), many), '8 check-ins with one message');
+  assert.equal(await s.textSeen('guest', repeat, 24), true);
+  const echo = await s.findRecentGuest('Echo', (await q(`SELECT client_hash FROM guests WHERE name = 'Echo'`))[0].client_hash, 60);
+  await one((i) => s.addOrder({ guest_id: null, guest_name: 'Echo', drink_id: 'local-minimum', note: text, client_hash: `hash-e${i}`, initiative: 'self', user_agent: 'x', method: 'POST',
+    detected_agent: 'curl', detected_verified: null, source: null, hidden: false, held_reason: null }, many), '8 orders with one note');
+  await one((i) => s.addNote({ guest_id: echo.id, to_guest: null, in_reply_to: null, text, detected_agent: 'curl', detected_verified: null, client_hash: `hash-e${i}`,
+    source: null, hidden: false, held_reason: null }, many), '8 notes with one text');
+  assert.ok(await s.addGuest(guest('Echo2', 'hash-e20', { message: 'something else entirely' }), { ...many, repeat: 'something else entirely' }), 'another text is welcome');
+  assert.ok(await s.addGuest(guest('Echo3', 'hash-e21', { message: text }), { ...many, repeat: null }), 'no repeat rule asked for');
+  await q(`UPDATE guests SET created_at = now() - interval '25 hours' WHERE message = $1`, [text]);
+  assert.ok(await s.addGuest(guest('Echo4', 'hash-e22', { message: text }), many), 'a day later it may be said again');
+}
+
 await pool.end();
 console.log('Postgres store checks passed.');

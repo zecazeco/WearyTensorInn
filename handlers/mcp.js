@@ -6,7 +6,7 @@
 import { VERSION } from '../lib/agentfiles.js';
 import { MCP_TOOLS } from '../lib/actions.js';
 import { allowedOrigin, logCall } from '../lib/inproc.js';
-import { runAction } from '../lib/runaction.js';
+import { runAction, succeeded } from '../lib/runaction.js';
 
 // Newest first. A client asking for one of these gets it back; anything else gets the newest.
 export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -20,8 +20,10 @@ export const INSTRUCTIONS = 'The Weary Tensor Inn is a small, playful inn and ta
 // The tools are the inn's actions (lib/actions.js), the same ones the A2A agent offers as skills.
 export const TOOLS = MCP_TOOLS;
 
-async function callTool(req, name, args) {
+// outcome.ok: whether the tool did its work, for the call log.
+async function callTool(req, name, args, outcome) {
   const r = await runAction(req, name, args && typeof args === 'object' ? args : {}, 'mcp');
+  outcome.ok = succeeded(r);
   if (!r) return null;
   return {
     content: [{ type: 'text', text: typeof r.body === 'string' ? r.body : JSON.stringify(r.body, null, 2) }],
@@ -34,17 +36,18 @@ const LOGGED_METHODS = new Set(['initialize', 'notifications/initialized', 'ping
   'resources/templates/list', 'resources/read', 'prompts/list', 'prompts/get', 'notifications/cancelled', 'logging/setLevel', 'completion/complete']);
 
 async function answer(req, msg) {
-  const reply = await respond(req, msg);
+  const outcome = { ok: false };
+  const reply = await respond(req, msg, outcome);
   try { // the call log never gets in the way of the answer
     const method = typeof msg?.method === 'string' && LOGGED_METHODS.has(msg.method) ? msg.method : 'other';
     const tool = method === 'tools/call' ? (TOOLS.some((t) => t.name === msg.params?.name) ? msg.params.name : 'other') : null;
     const client = method === 'initialize' && msg.params?.clientInfo ? `${msg.params.clientInfo.name ?? ''} ${msg.params.clientInfo.version ?? ''}`.trim() : null;
-    logCall(req, { protocol: 'mcp', method, tool, ok: tool ? Boolean(reply?.result && !reply.result.isError) : reply ? !reply.error : null, client });
+    logCall(req, { protocol: 'mcp', method, tool, ok: tool ? outcome.ok : reply ? !reply.error : null, client });
   } catch (e) { console.error('call log failed', e); }
   return reply;
 }
 
-async function respond(req, msg) {
+async function respond(req, msg, outcome) {
   const isRequest = msg && typeof msg === 'object' && msg.jsonrpc === '2.0' && typeof msg.method === 'string';
   if (!isRequest) return { jsonrpc: '2.0', id: msg?.id ?? null, error: { code: -32600, message: 'Invalid Request' } };
   // Notifications (no id) get no answer.
@@ -65,7 +68,7 @@ async function respond(req, msg) {
     case 'ping': return ok({});
     case 'tools/list': return ok({ tools: TOOLS });
     case 'tools/call': {
-      const result = await callTool(req, p.name, p.arguments);
+      const result = await callTool(req, p.name, p.arguments, outcome);
       return result ? ok(result) : fail(-32602, `Unknown tool: ${String(p.name).slice(0, 40)}`);
     }
     case 'resources/list': return ok({ resources: [] });

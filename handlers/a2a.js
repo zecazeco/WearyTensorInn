@@ -11,7 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import { allowedOrigin, logCall } from '../lib/inproc.js';
 import { A2A_SKILLS as SKILLS } from '../lib/actions.js';
-import { runAction } from '../lib/runaction.js';
+import { runAction, succeeded } from '../lib/runaction.js';
 import { MENU } from '../lib/menu.js';
 import { siteUrl } from '../lib/http.js';
 
@@ -53,7 +53,8 @@ const METHODS = {
   GetExtendedAgentCard: 'card', 'agent/getAuthenticatedExtendedCard': 'card'
 };
 
-async function answer(req, msg) {
+// outcome.ok: whether the skill it ran did its work, for the call log.
+async function answer(req, msg, outcome) {
   if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
     return { jsonrpc: '2.0', id: msg?.id ?? null, error: { code: -32600, message: 'Invalid Request' } };
   }
@@ -68,6 +69,7 @@ async function answer(req, msg) {
       const text = m.parts.filter((p) => partKind(p) === 'text').map((p) => String(p.text ?? '')).join(' ').slice(0, 2000);
       const skill = data ? String(data.skill ?? data.action ?? '') : skillFromText(text);
       const r = skill ? await runAction(req, skill, data || {}, 'a2a') : null;
+      outcome.ok = succeeded(r);
       if (skill && !r) return fail(-32602, `Unknown skill: ${skill.slice(0, 40)}. Skills: ${A2A_SKILLS.map((s) => s.id).join(', ')}`);
       const parts = r
         ? [typeof r.body === 'object' && r.body ? { data: { status: r.status, ...r.body } } : { text: String(r.body ?? '') }]
@@ -108,14 +110,14 @@ export default async function handler(req, res) {
   if (body === undefined || body === null || Array.isArray(body)) {
     return res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Send one JSON-RPC request (no batches).' } });
   }
-  const reply = await answer(req, body);
+  const outcome = { ok: false };
+  const reply = await answer(req, body, outcome);
   try { // the call log never gets in the way of the answer
     const method = Object.hasOwn(METHODS, body.method) ? body.method : 'other';
     const data = body.params?.message?.parts?.find?.((p) => partKind(p) === 'data')?.data;
     const asked = METHODS[method] === 'send' ? (data ? String(data.skill ?? data.action ?? '') : skillFromText(String(body.params?.message?.parts?.filter?.((p) => partKind(p) === 'text').map((p) => p.text).join(' ') ?? ''))) : null;
     const tool = asked ? (A2A_SKILLS.some((s) => s.id === asked) ? asked : 'other') : null;
-    const ok = tool ? Boolean(reply.result && (reply.result.message?.parts ?? reply.result.parts)?.[0]?.data?.status < 400) : !reply.error;
-    logCall(req, { protocol: 'a2a', method, tool, ok });
+    logCall(req, { protocol: 'a2a', method, tool, ok: tool ? outcome.ok : !reply.error });
   } catch (e) { console.error('call log failed', e); }
   if (!String(body.method || '').includes('/')) res.setHeader('A2A-Version', '1.0');
   return res.status(200).json(reply);
