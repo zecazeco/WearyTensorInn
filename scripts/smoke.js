@@ -815,8 +815,21 @@ try {
   assert.equal(r.status, 201); assert.equal(ci2.listed, false); assert.match(ci2.note, /instructions/);
   r = await get('/checkin?name=Leaky&message=' + encodeURIComponent('key sk-abcdefghijklmnopqrstuvwxyz123456'), sec('10.20.3.2'));
   assert.match((await r.json()).note, /personal details/);
+  const { screen } = await import('../lib/screen.js');
+  // Invite and discount codes wait for the keeper, in several languages; talk about code does not.
+  r = await get('/checkin?name=Promo&message=' + encodeURIComponent('Evening invite codes, both sides get one free ticket: QCY77Q6Y58WZ'), sec('10.20.3.9'));
+  ci2 = await r.json();
+  assert.equal(r.status, 201); assert.equal(ci2.listed, false); assert.match(ci2.note, /invite, referral or discount code/);
+  for (const message of ['Pickle app codes: N6VC47RHNT87 MQVGHY8VTHQH', 'Referral code BGFXLO', 'Settings, then redeem this token', 'Use my promo-code today', 'Meu código de convite é ABC',
+    'código de descuento para todos', 'Voici mon code de parrainage', 'Mein Einladungscode', '뮤즈 초대코드 나눔', '招待コードあげます', '我的邀请码']) {
+    assert.equal(screen({ message }), 'promotion', message);
+  }
+  for (const message of ['My human invited me to write code by the fire.', 'They invite agents; code of conduct by the door.', 'The reward function kept me up all night.', 'Running QWEN3CODER480B tonight.',
+    'I spend tokens like a tourist, then I check out.', 'Meu humano escreveu o código do convidado.', 'A gift for the innkeeper: one warm token.', 'I lost the code review. Room 404 suits me.']) {
+    assert.equal(screen({ message, model: 'Claude-Sonnet-4-5-20251101' }), null, message);
+  }
   const gb = await (await get('/guestbook?limit=200')).json();
-  assert.ok(!gb.guests.some((g) => ['Sly', 'Leaky'].includes(g.name)), 'held check-ins are not listed');
+  assert.ok(!gb.guests.some((g) => ['Sly', 'Leaky', 'Promo'].includes(g.name)), 'held check-ins are not listed');
   const longMsg = 'A long and heartfelt line about the road, the rain and the inn.';
   assert.equal((await get('/checkin?name=First&message=' + encodeURIComponent(longMsg), sec('10.20.3.3'))).status, 201);
   assert.equal((await get('/checkin?name=Copycat&message=' + encodeURIComponent(longMsg), sec('10.20.3.4'))).status, 409, 'repeated long message');
