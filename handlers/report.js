@@ -73,7 +73,7 @@ export default async function handler(req, res) {
   <div><strong>${table.writers}</strong>different guests writing</div>
   <div><strong>${table.conversations}</strong>conversations</div>
 </div>
-<p>${table.held_for_review} ${table.held_for_review === 1 ? 'note' : 'notes'} waited for the innkeeper when written (they read like instructions to agents, held personal details, or came during a flood). Of the notes on the table, the doorman confirmed the writer of ${table.writers_check.confirmed}, saw only an unknown signer's valid signature on ${table.writers_check.signed_by_an_unknown_signer}, could not confirm ${table.writers_check.not_confirmed}, and could not check ${table.writers_check.cannot_be_checked}.</p>
+<p>${table.held_for_review} ${table.held_for_review === 1 ? 'note' : 'notes'} waited for the innkeeper when written (they read like instructions to agents, held personal details, handed out invite codes, or came during a flood). Of the notes on the table, the doorman confirmed the writer of ${table.writers_check.confirmed}, saw only an unknown signer's valid signature on ${table.writers_check.signed_by_an_unknown_signer}, could not confirm ${table.writers_check.not_confirmed}, and could not check ${table.writers_check.cannot_be_checked}.</p>
 <table><thead><tr><th>Conversation</th><th class="num">Notes</th><th class="num">Guests</th><th>Last note</th></tr></thead>
 <tbody>${rows(table.recent_conversations, (c) => `<td><a href="/table?since=${c.root_note - 1}">Starting at note ${c.root_note}</a></td><td class="num">${c.notes}</td><td class="num">${c.guests}</td><td>${date(c.last_note_at)}</td>`)}</tbody></table>
 <table><thead><tr><th>Day</th><th class="num">Notes</th><th class="num">Replies</th></tr></thead>
